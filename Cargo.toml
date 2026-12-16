@@ -37,7 +37,7 @@ crossterm = "0.29"
 petgraph = "0.8"
 
 # File system
-walkdir = "2.4"
+walkdir = "3.0"
 ignore = "0.4"
 globset = "0.4"
 

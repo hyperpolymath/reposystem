@@ -80,23 +80,26 @@ fn gitlab_push_merge_request_and_issue() {
         pull("gitlab", "x-gitlab-event", "Merge Request Hook", &payload)
     };
     let event = merge_request(json!({
-        "iid": 3, "title": "t", "action": "merge", "source_branch": "x",
+        "iid": 3, "title": "t", "action": "merge", "author_id": 8, "source_branch": "x",
         "target_branch": "main", "draft": false
     }));
     assert!(matches!(event.action, PullRequestAction::Merged));
     assert_eq!((event.number, event.source_branch.as_str()), (3, "x"));
+    // Merged by user 4, but written by user 8, whose name is not given.
+    assert_eq!((event.author.id.as_str(), event.author.username.as_str()), ("8", ""));
     let event = merge_request(json!({"action": "update", "oldrev": "a"}));
     assert!(matches!(event.action, PullRequestAction::Synchronize));
     let event = merge_request(json!({"action": "update", "work_in_progress": true}));
     assert!(matches!(event.action, PullRequestAction::Edited) && event.draft);
 
     let payload = json!({
-        "project": project, "user": {"username": "alex"}, "labels": [{"title": "bug"}],
-        "object_attributes": {"iid": 9, "title": "t", "action": "open"}
+        "project": project, "user": {"id": 4, "username": "alex"}, "labels": [{"title": "bug"}],
+        "object_attributes": {"iid": 9, "title": "t", "action": "open", "author_id": 4}
     });
     match parse("gitlab", "x-gitlab-event", "Issue Hook", &payload).unwrap() {
         RepoEvent::Issue(issue) => {
             assert!(matches!(issue.action, IssueAction::Opened));
+            assert_eq!((issue.author.id.as_str(), issue.author.username.as_str()), ("4", "alex"));
             assert_eq!((issue.number, issue.labels), (9, vec!["bug".to_string()]));
         }
         other => panic!("not an issue: {other:?}"),

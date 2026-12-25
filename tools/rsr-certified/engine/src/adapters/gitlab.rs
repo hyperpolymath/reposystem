@@ -215,15 +215,24 @@ impl PlatformAdapter for GitLabAdapter {
 
 // Event parsing helpers
 
-/// The user who caused a merge request or issue event.
-fn event_user(json: &Value) -> User {
+/// The author of the merge request or issue that an event is about.
+///
+/// "user" is whoever caused the event, and only the author's ID is given, so
+/// the profile is filled in only when they are the same person.
+fn author(json: &Value) -> User {
+    let id = json["object_attributes"]["author_id"].as_u64();
     let user = &json["user"];
-    User {
-        id: user["id"].as_u64().map(|n| n.to_string()).unwrap_or_default(),
-        username: text(&user["username"]),
+    let mut author = User {
+        id: id.map(|n| n.to_string()).unwrap_or_default(),
+        username: String::new(),
         email: None,
-        avatar_url: user["avatar_url"].as_str().map(String::from),
+        avatar_url: None,
+    };
+    if id.is_some() && user["id"].as_u64() == id {
+        author.username = text(&user["username"]);
+        author.avatar_url = user["avatar_url"].as_str().map(String::from);
     }
+    author
 }
 
 fn parse_push(json: &Value) -> Result<RepoEvent> {
@@ -283,7 +292,7 @@ fn parse_merge_request(json: &Value) -> Result<RepoEvent> {
         body: mr["description"].as_str().map(String::from),
         source_branch: text(&mr["source_branch"]),
         target_branch: text(&mr["target_branch"]),
-        author: event_user(json),
+        author: author(json),
         draft: mr["draft"]
             .as_bool()
             .or_else(|| mr["work_in_progress"].as_bool())
@@ -308,7 +317,7 @@ fn parse_issue(json: &Value) -> Result<RepoEvent> {
         number: issue["iid"].as_u64().unwrap_or(0),
         title: text(&issue["title"]),
         body: issue["description"].as_str().map(String::from),
-        author: event_user(json),
+        author: author(json),
         labels: labels.map(|l| text(&l["title"])).collect(),
     }))
 }

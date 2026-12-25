@@ -47,6 +47,18 @@ spec:
                   name: rsr-secrets
                   key: github-webhook-secret
                   optional: true
+            - name: GITLAB_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: rsr-secrets
+                  key: gitlab-webhook-secret
+                  optional: true
+            - name: BITBUCKET_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: rsr-secrets
+                  key: bitbucket-webhook-secret
+                  optional: true
           resources:
             requests:
               memory: "128Mi"

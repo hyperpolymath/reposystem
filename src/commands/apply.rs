@@ -24,9 +24,7 @@ pub struct ApplyArgs {
 
 /// Run apply command
 pub fn run(action: &str, plan_name: Option<String>, args: ApplyArgs) -> Result<()> {
-    let data_dir = std::env::var("REPOSYSTEM_DATA_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| std::path::PathBuf::from(".reposystem"));
+    let data_dir = crate::commands::data_dir()?;
 
     match action {
         "apply" | "execute" => run_apply(&data_dir, plan_name, args),

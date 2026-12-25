@@ -21,9 +21,7 @@ pub struct PlanArgs {
 
 /// Run the plan command
 pub fn run(action: &str, name: Option<String>, args: PlanArgs) -> Result<()> {
-    let data_dir = std::env::var("REPOSYSTEM_DATA_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| std::path::PathBuf::from(".reposystem"));
+    let data_dir = crate::commands::data_dir()?;
 
     match action {
         "create" => create_plan(&data_dir, args),

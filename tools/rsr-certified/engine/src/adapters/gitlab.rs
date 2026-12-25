@@ -4,7 +4,7 @@
 //!
 //! Supports both GitLab.com and self-hosted GitLab instances.
 
-use super::{AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
+use super::{signature, AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
 use crate::events::RepoEvent;
 use crate::{ComplianceStatus, RepoRef, Result, RsrError};
 use async_trait::async_trait;
@@ -36,17 +36,10 @@ impl PlatformAdapter for GitLabAdapter {
     }
 
     fn verify_webhook(&self, _payload: &[u8], headers: &Headers) -> Result<bool> {
-        let Some(ref secret) = self.config.webhook_secret else {
-            tracing::warn!("Webhook secret not configured - skipping verification");
-            return Ok(true);
-        };
-
-        // GitLab uses X-Gitlab-Token header for webhook verification
-        let Some(token) = headers.get("x-gitlab-token") else {
-            return Err(RsrError::WebhookVerification);
-        };
-
-        Ok(token == secret)
+        // GitLab sends the shared secret itself; it does not sign the body.
+        let secret = signature::secret(&self.config)?;
+        let token = signature::header(headers, "x-gitlab-token")?;
+        Ok(signature::verify_token(secret, token))
     }
 
     fn parse_webhook(&self, payload: &[u8], headers: &Headers) -> Result<RepoEvent> {

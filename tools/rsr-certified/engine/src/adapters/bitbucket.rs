@@ -4,7 +4,7 @@
 //!
 //! Supports Bitbucket Cloud (bitbucket.org).
 
-use super::{AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
+use super::{signature, AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
 use crate::events::RepoEvent;
 use crate::{ComplianceStatus, RepoRef, Result, RsrError};
 use async_trait::async_trait;
@@ -35,16 +35,10 @@ impl PlatformAdapter for BitbucketAdapter {
         "bitbucket"
     }
 
-    fn verify_webhook(&self, _payload: &[u8], headers: &Headers) -> Result<bool> {
-        // Bitbucket Cloud uses IP allowlisting or webhook signatures
-        // For webhook signatures, check X-Hub-Signature header (HMAC-SHA256)
-        if let Some(ref _secret) = self.config.webhook_secret {
-            // TODO: Implement proper signature verification
-            if headers.contains_key("x-hub-signature") {
-                tracing::warn!("Bitbucket webhook signature verification not fully implemented");
-            }
-        }
-        Ok(true)
+    fn verify_webhook(&self, payload: &[u8], headers: &Headers) -> Result<bool> {
+        let secret = signature::secret(&self.config)?;
+        let value = signature::header(headers, "x-hub-signature")?;
+        signature::verify_prefixed(secret, payload, value)
     }
 
     fn parse_webhook(&self, payload: &[u8], headers: &Headers) -> Result<RepoEvent> {

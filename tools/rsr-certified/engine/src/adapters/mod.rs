@@ -9,6 +9,9 @@ pub mod github;
 pub mod gitlab;
 pub mod bitbucket;
 pub mod gitea;
+#[cfg(test)]
+mod parsing_tests;
+mod payload;
 mod signature;
 
 use crate::events::RepoEvent;

@@ -4,10 +4,12 @@
 //!
 //! Supports both GitLab.com and self-hosted GitLab instances.
 
+use super::payload::{split_path, text, texts, unsupported};
 use super::{signature, AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
-use crate::events::RepoEvent;
+use crate::events::*;
 use crate::{ComplianceStatus, RepoRef, Result, RsrError};
 use async_trait::async_trait;
+use serde_json::Value;
 
 const DEFAULT_API_URL: &str = "https://gitlab.com/api/v4";
 
@@ -47,14 +49,14 @@ impl PlatformAdapter for GitLabAdapter {
             .get("x-gitlab-event")
             .ok_or_else(|| RsrError::Platform("Missing X-Gitlab-Event header".to_string()))?;
 
-        let _json: serde_json::Value = serde_json::from_slice(payload)?;
+        let json: serde_json::Value = serde_json::from_slice(payload)?;
 
-        // TODO: Implement full GitLab webhook parsing
-        // For now, return a placeholder error
-        Err(RsrError::Platform(format!(
-            "GitLab adapter not fully implemented yet. Event type: {}",
-            event_type
-        )))
+        match event_type.as_str() {
+            "Push Hook" => parse_push(&json),
+            "Merge Request Hook" => parse_merge_request(&json),
+            "Issue Hook" => parse_issue(&json),
+            other => unsupported(other),
+        }
     }
 
     async fn post_status(&self, repo: &RepoRef, commit_sha: &str, status: &ComplianceStatus) -> Result<()> {
@@ -209,4 +211,104 @@ impl PlatformAdapter for GitLabAdapter {
                 .map(|dt| dt.with_timezone(&chrono::Utc)),
         })
     }
+}
+
+// Event parsing helpers
+
+/// The user who caused a merge request or issue event.
+fn event_user(json: &Value) -> User {
+    let user = &json["user"];
+    User {
+        id: user["id"].as_u64().map(|n| n.to_string()).unwrap_or_default(),
+        username: text(&user["username"]),
+        email: None,
+        avatar_url: user["avatar_url"].as_str().map(String::from),
+    }
+}
+
+fn parse_push(json: &Value) -> Result<RepoEvent> {
+    let (repo_owner, repo_name) = split_path(&json["project"]["path_with_namespace"])?;
+    let commits = json["commits"].as_array().into_iter().flatten();
+
+    Ok(RepoEvent::Push(PushEvent {
+        repo_owner,
+        repo_name,
+        branch: text(&json["ref"]).replace("refs/heads/", ""),
+        before: text(&json["before"]),
+        after: text(&json["after"]),
+        commits: commits
+            .map(|c| Commit {
+                sha: text(&c["id"]),
+                message: text(&c["message"]),
+                author: User {
+                    // GitLab gives a commit author's name, not an account.
+                    id: String::new(),
+                    username: text(&c["author"]["name"]),
+                    email: c["author"]["email"].as_str().map(String::from),
+                    avatar_url: None,
+                },
+                timestamp: text(&c["timestamp"]),
+                added: texts(&c["added"]),
+                modified: texts(&c["modified"]),
+                removed: texts(&c["removed"]),
+            })
+            .collect(),
+        pusher: User {
+            id: json["user_id"].as_u64().map(|n| n.to_string()).unwrap_or_default(),
+            username: text(&json["user_username"]),
+            email: json["user_email"].as_str().map(String::from),
+            avatar_url: json["user_avatar"].as_str().map(String::from),
+        },
+    }))
+}
+
+fn parse_merge_request(json: &Value) -> Result<RepoEvent> {
+    let (repo_owner, repo_name) = split_path(&json["project"]["path_with_namespace"])?;
+    let mr = &json["object_attributes"];
+
+    Ok(RepoEvent::PullRequest(PullRequestEvent {
+        repo_owner,
+        repo_name,
+        action: match mr["action"].as_str().unwrap_or_default() {
+            "open" => PullRequestAction::Opened,
+            "close" => PullRequestAction::Closed,
+            "reopen" => PullRequestAction::Reopened,
+            "merge" => PullRequestAction::Merged,
+            // An update carries "oldrev" only when it brings new commits.
+            "update" if mr["oldrev"].is_string() => PullRequestAction::Synchronize,
+            _ => PullRequestAction::Edited,
+        },
+        number: mr["iid"].as_u64().unwrap_or(0),
+        title: text(&mr["title"]),
+        body: mr["description"].as_str().map(String::from),
+        source_branch: text(&mr["source_branch"]),
+        target_branch: text(&mr["target_branch"]),
+        author: event_user(json),
+        draft: mr["draft"]
+            .as_bool()
+            .or_else(|| mr["work_in_progress"].as_bool())
+            .unwrap_or(false),
+    }))
+}
+
+fn parse_issue(json: &Value) -> Result<RepoEvent> {
+    let (repo_owner, repo_name) = split_path(&json["project"]["path_with_namespace"])?;
+    let issue = &json["object_attributes"];
+    let labels = json["labels"].as_array().into_iter().flatten();
+
+    Ok(RepoEvent::Issue(IssueEvent {
+        repo_owner,
+        repo_name,
+        action: match issue["action"].as_str().unwrap_or_default() {
+            "open" => IssueAction::Opened,
+            "close" => IssueAction::Closed,
+            "reopen" => IssueAction::Reopened,
+            _ => IssueAction::Edited,
+        },
+        number: issue["iid"].as_u64().unwrap_or(0),
+        title: text(&issue["title"]),
+        body: issue["description"].as_str().map(String::from),
+        author: event_user(json),
+        labels: labels.map(|l| text(&l["title"])).collect(),
+    }))
 }

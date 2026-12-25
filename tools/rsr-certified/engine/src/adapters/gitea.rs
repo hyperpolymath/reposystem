@@ -54,14 +54,7 @@ impl PlatformAdapter for GiteaAdapter {
             .get("x-gitea-event")
             .or_else(|| headers.get("x-github-event")) // Gitea is GitHub-compatible
             .ok_or_else(|| RsrError::Platform("Missing X-Gitea-Event header".to_string()))?;
-
-        let _json: serde_json::Value = serde_json::from_slice(payload)?;
-
-        // TODO: Implement full Gitea webhook parsing (similar to GitHub)
-        Err(RsrError::Platform(format!(
-            "Gitea adapter not fully implemented yet. Event type: {}",
-            event_type
-        )))
+        super::github::parse_event(event_type, payload)
     }
 
     async fn post_status(&self, repo: &RepoRef, commit_sha: &str, status: &ComplianceStatus) -> Result<()> {

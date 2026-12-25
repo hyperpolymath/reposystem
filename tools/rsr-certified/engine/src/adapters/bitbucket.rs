@@ -4,10 +4,12 @@
 //!
 //! Supports Bitbucket Cloud (bitbucket.org).
 
+use super::payload::{split_path, text, unsupported};
 use super::{signature, AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
-use crate::events::RepoEvent;
+use crate::events::*;
 use crate::{ComplianceStatus, RepoRef, Result, RsrError};
 use async_trait::async_trait;
+use serde_json::Value;
 
 const DEFAULT_API_URL: &str = "https://api.bitbucket.org/2.0";
 
@@ -46,13 +48,16 @@ impl PlatformAdapter for BitbucketAdapter {
             .get("x-event-key")
             .ok_or_else(|| RsrError::Platform("Missing X-Event-Key header".to_string()))?;
 
-        let _json: serde_json::Value = serde_json::from_slice(payload)?;
+        let json: serde_json::Value = serde_json::from_slice(payload)?;
 
-        // TODO: Implement full Bitbucket webhook parsing
-        Err(RsrError::Platform(format!(
-            "Bitbucket adapter not fully implemented yet. Event type: {}",
-            event_type
-        )))
+        match event_type.as_str() {
+            "repo:push" => parse_push(&json),
+            "pullrequest:created" => parse_pull_request(&json, PullRequestAction::Opened),
+            "pullrequest:updated" => parse_pull_request(&json, PullRequestAction::Edited),
+            "pullrequest:fulfilled" => parse_pull_request(&json, PullRequestAction::Merged),
+            "pullrequest:rejected" => parse_pull_request(&json, PullRequestAction::Closed),
+            other => unsupported(other),
+        }
     }
 
     async fn post_status(&self, repo: &RepoRef, commit_sha: &str, status: &ComplianceStatus) -> Result<()> {
@@ -191,4 +196,70 @@ impl PlatformAdapter for BitbucketAdapter {
                 .map(|dt| dt.with_timezone(&chrono::Utc)),
         })
     }
+}
+
+// Event parsing helpers
+
+fn parse_user(user: &Value) -> User {
+    User {
+        id: text(&user["uuid"]),
+        username: user["nickname"]
+            .as_str()
+            .or_else(|| user["display_name"].as_str())
+            .unwrap_or_default()
+            .to_string(),
+        email: None,
+        avatar_url: user["links"]["avatar"]["href"].as_str().map(String::from),
+    }
+}
+
+fn parse_push(json: &Value) -> Result<RepoEvent> {
+    let (repo_owner, repo_name) = split_path(&json["repository"]["full_name"])?;
+    // One push can move several refs. An event describes one, so use the first.
+    let change = &json["push"]["changes"][0];
+    let commits = change["commits"].as_array().into_iter().flatten();
+    // A deleted branch has no "new" side.
+    let branch = change["new"]["name"]
+        .as_str()
+        .or_else(|| change["old"]["name"].as_str())
+        .unwrap_or_default();
+
+    Ok(RepoEvent::Push(PushEvent {
+        repo_owner,
+        repo_name,
+        branch: branch.to_string(),
+        before: text(&change["old"]["target"]["hash"]),
+        after: text(&change["new"]["target"]["hash"]),
+        commits: commits
+            .map(|c| Commit {
+                sha: text(&c["hash"]),
+                message: text(&c["message"]),
+                author: parse_user(&c["author"]["user"]),
+                timestamp: text(&c["date"]),
+                // Bitbucket does not list the files.
+                added: vec![],
+                modified: vec![],
+                removed: vec![],
+            })
+            .collect(),
+        pusher: parse_user(&json["actor"]),
+    }))
+}
+
+fn parse_pull_request(json: &Value, action: PullRequestAction) -> Result<RepoEvent> {
+    let (repo_owner, repo_name) = split_path(&json["repository"]["full_name"])?;
+    let pr = &json["pullrequest"];
+
+    Ok(RepoEvent::PullRequest(PullRequestEvent {
+        repo_owner,
+        repo_name,
+        action,
+        number: pr["id"].as_u64().unwrap_or(0),
+        title: text(&pr["title"]),
+        body: pr["description"].as_str().map(String::from),
+        source_branch: text(&pr["source"]["branch"]["name"]),
+        target_branch: text(&pr["destination"]["branch"]["name"]),
+        author: parse_user(&pr["author"]),
+        draft: pr["draft"].as_bool().unwrap_or(false),
+    }))
 }

@@ -181,6 +181,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unchecked_repositories_are_not_shown_as_certified() {
+        let app = router(Some(SECRET));
+        for (path, expected) in [
+            ("status", StatusCode::NOT_FOUND),
+            ("report", StatusCode::NOT_FOUND),
+            ("badge", StatusCode::OK),
+        ] {
+            let uri = format!("/api/v1/repo/o/r/{path}");
+            let request = Request::get(uri).body(Body::empty()).unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), expected, "{path}");
+            let body = to_bytes(response.into_body(), 65_536).await.unwrap();
+            let body = String::from_utf8(body.to_vec()).unwrap();
+            assert!(!body.contains("RSR-") && !body.contains("silver"), "{body}");
+            if path == "badge" {
+                assert!(body.contains("unknown"));
+                assert!(body.contains(r#"xmlns="http://www.w3.org/2000/svg""#));
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn only_enabled_platforms_are_served() {
         let app = router(Some(SECRET));
         for path in ["/webhook/gitlab", "/webhook/nonsense"] {

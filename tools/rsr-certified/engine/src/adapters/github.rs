@@ -4,14 +4,10 @@
 //!
 //! Supports both GitHub.com and GitHub Enterprise Server.
 
-use super::{AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
+use super::{signature, AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
 use crate::events::*;
 use crate::{ComplianceStatus, RepoRef, Result, RsrError};
 use async_trait::async_trait;
-use hmac::{Hmac, KeyInit, Mac};
-use sha2::Sha256;
-
-type HmacSha256 = Hmac<Sha256>;
 
 const DEFAULT_API_URL: &str = "https://api.github.com";
 
@@ -44,31 +40,9 @@ impl PlatformAdapter for GitHubAdapter {
     }
 
     fn verify_webhook(&self, payload: &[u8], headers: &Headers) -> Result<bool> {
-        let Some(ref secret) = self.config.webhook_secret else {
-            // No secret configured - skip verification (not recommended for production)
-            tracing::warn!("Webhook secret not configured - skipping signature verification");
-            return Ok(true);
-        };
-
-        let Some(signature) = headers.get("x-hub-signature-256") else {
-            return Err(RsrError::WebhookVerification);
-        };
-
-        // GitHub signature format: sha256=<hex>
-        let expected_prefix = "sha256=";
-        if !signature.starts_with(expected_prefix) {
-            return Err(RsrError::WebhookVerification);
-        }
-        let signature_hex = &signature[expected_prefix.len()..];
-
-        let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
-            .map_err(|_| RsrError::WebhookVerification)?;
-        mac.update(payload);
-        let result = mac.finalize();
-        let computed = hex::encode(result.into_bytes());
-
-        // Constant-time comparison
-        Ok(constant_time_eq(signature_hex.as_bytes(), computed.as_bytes()))
+        let secret = signature::secret(&self.config)?;
+        let value = signature::header(headers, "x-hub-signature-256")?;
+        signature::verify_prefixed(secret, payload, value)
     }
 
     fn parse_webhook(&self, payload: &[u8], headers: &Headers) -> Result<RepoEvent> {
@@ -251,13 +225,6 @@ impl PlatformAdapter for GitHubAdapter {
 }
 
 // Helper function for constant-time comparison
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b.iter()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 // Event parsing helpers
 
 fn parse_push_event(json: &serde_json::Value) -> Result<RepoEvent> {

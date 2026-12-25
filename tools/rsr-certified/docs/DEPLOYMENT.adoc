@@ -138,7 +138,16 @@ GitHub
 |`+GITLAB_WEBHOOK_SECRET+` |Webhook secret |For GitLab
 
 |`+BITBUCKET_TOKEN+` |Bitbucket app password |For Bitbucket
+
+|`+BITBUCKET_WEBHOOK_SECRET+` |Webhook signature secret |For Bitbucket
+
+|`+GITEA_WEBHOOK_SECRET+` or `+FORGEJO_WEBHOOK_SECRET+` |Webhook
+signature secret |For Gitea or Forgejo
 |===
+
+The server refuses every webhook for a platform whose webhook secret is
+not set. It acknowledges a repeated webhook body as `+duplicate+` without
+processing it again; this record is kept in memory and is lost on restart.
 
 === Production Deployment
 

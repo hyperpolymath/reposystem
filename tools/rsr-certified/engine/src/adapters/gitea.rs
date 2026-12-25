@@ -4,14 +4,10 @@
 //!
 //! Supports Gitea and Forgejo instances (API compatible).
 
-use super::{AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
+use super::{signature, AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
 use crate::events::RepoEvent;
 use crate::{ComplianceStatus, RepoRef, Result, RsrError};
 use async_trait::async_trait;
-use hmac::{Hmac, KeyInit, Mac};
-use sha2::Sha256;
-
-type HmacSha256 = Hmac<Sha256>;
 
 pub struct GiteaAdapter {
     config: AdapterConfig,
@@ -42,39 +38,15 @@ impl PlatformAdapter for GiteaAdapter {
     }
 
     fn verify_webhook(&self, payload: &[u8], headers: &Headers) -> Result<bool> {
-        let Some(ref secret) = self.config.webhook_secret else {
-            tracing::warn!("Webhook secret not configured - skipping verification");
-            return Ok(true);
-        };
-
-        // Gitea uses X-Gitea-Signature (HMAC-SHA256)
-        let Some(signature) = headers.get("x-gitea-signature") else {
-            // Also check for X-Hub-Signature-256 (GitHub-compatible format)
-            if let Some(sig) = headers.get("x-hub-signature-256") {
-                let expected_prefix = "sha256=";
-                if !sig.starts_with(expected_prefix) {
-                    return Err(RsrError::WebhookVerification);
-                }
-                let signature_hex = &sig[expected_prefix.len()..];
-
-                let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
-                    .map_err(|_| RsrError::WebhookVerification)?;
-                mac.update(payload);
-                let result = mac.finalize();
-                let computed = hex::encode(result.into_bytes());
-
-                return Ok(constant_time_eq(signature_hex.as_bytes(), computed.as_bytes()));
+        let secret = signature::secret(&self.config)?;
+        // Gitea sends bare hex, and also a GitHub-compatible header.
+        match headers.get("x-gitea-signature") {
+            Some(value) => signature::verify_hex(secret, payload, value),
+            None => {
+                let value = signature::header(headers, "x-hub-signature-256")?;
+                signature::verify_prefixed(secret, payload, value)
             }
-            return Err(RsrError::WebhookVerification);
-        };
-
-        let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
-            .map_err(|_| RsrError::WebhookVerification)?;
-        mac.update(payload);
-        let result = mac.finalize();
-        let computed = hex::encode(result.into_bytes());
-
-        Ok(constant_time_eq(signature.as_bytes(), computed.as_bytes()))
+        }
     }
 
     fn parse_webhook(&self, payload: &[u8], headers: &Headers) -> Result<RepoEvent> {
@@ -230,11 +202,4 @@ impl PlatformAdapter for GiteaAdapter {
                 .map(|dt| dt.with_timezone(&chrono::Utc)),
         })
     }
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b.iter()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }

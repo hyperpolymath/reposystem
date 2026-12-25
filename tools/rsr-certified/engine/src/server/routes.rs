@@ -2,13 +2,15 @@
 // Copyright (c) Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
 //! HTTP route handlers
 
+use super::webhook::WebhookState;
 use axum::{
-    extract::{Path, Query},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
 use serde::Deserialize;
+use std::sync::Arc;
 
 /// Health check endpoint
 pub async fn health() -> impl IntoResponse {
@@ -191,6 +193,7 @@ pub async fn get_report(
 
 /// Handle incoming webhooks from git platforms
 pub async fn handle_webhook(
+    State(state): State<Arc<WebhookState>>,
     Path(platform): Path<String>,
     headers: HeaderMap,
     body: axum::body::Bytes,
@@ -208,8 +211,14 @@ pub async fn handle_webhook(
         .collect();
 
     // Get the appropriate adapter
-    let config = crate::adapters::AdapterConfig::new();
-    let adapter = match crate::adapters::AdapterFactory::create(&platform, config) {
+    let platform = platform.to_lowercase();
+    let Some(config) = state.config(&platform) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Platform not enabled" })),
+        );
+    };
+    let adapter = match crate::adapters::AdapterFactory::create(&platform, config.clone()) {
         Ok(a) => a,
         Err(e) => {
             tracing::error!("Failed to create adapter: {}", e);
@@ -235,6 +244,16 @@ pub async fn handle_webhook(
     // Parse the webhook
     match adapter.parse_webhook(&body, &headers_map) {
         Ok(event) => {
+            // Acknowledge a repeat, so the sender stops retrying, but do not
+            // process it again.
+            if !state.first_time(&platform, &body) {
+                tracing::warn!("Ignoring repeated {} webhook", platform);
+                return (
+                    StatusCode::OK,
+                    Json(serde_json::json!({ "status": "duplicate" })),
+                );
+            }
+
             tracing::info!(
                 "Parsed {} event for {}/{}",
                 platform,

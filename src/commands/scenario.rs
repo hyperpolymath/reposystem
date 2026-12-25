@@ -186,7 +186,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
             if let Some(cs) = changeset {
                 println!("  operations ({}):", cs.ops.len());
                 for (i, op) in cs.ops.iter().enumerate() {
-                    println!("    {}. {}", i + 1, describe(op));
+                    println!("    {}. {}", i + 1, op.description());
                 }
             }
         }
@@ -262,7 +262,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
                     let ops = changeset.map(|c| c.ops.as_slice()).unwrap_or_default();
                     println!("Operations in {} but not in baseline: {}", side, ops.len());
                     for op in ops {
-                        println!("  {}", describe(op));
+                        println!("  {}", op.description());
                     }
                 }
             }
@@ -273,7 +273,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
             let id = graph.find_scenario(&name)?.id.clone();
             // Resolve names against the graph as this scenario already leaves it.
             let op = build_op(&graph.with_scenario(&id)?, &args)?;
-            let line = describe(&op);
+            let line = op.description();
 
             let before = broken(&graph);
             changeset_mut(&mut graph, &id).ops.push(op);
@@ -297,7 +297,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
             let op = ops.remove(index - 1);
             check_none_broken(&graph, &before)?;
             graph.save(&data_dir)?;
-            println!("Removed from {}: {}", id, describe(&op));
+            println!("Removed from {}: {}", id, op.description());
         }
 
         other => {
@@ -309,24 +309,6 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
     }
 
     Ok(())
-}
-
-/// One-line description of an operation
-fn describe(op: &ChangeOp) -> String {
-    match op {
-        ChangeOp::AddEdge { edge } => {
-            format!("+ edge: {} -> {} ({:?})", edge.from, edge.to, edge.rel)
-        }
-        ChangeOp::RemoveEdge { edge_id } => format!("- edge: {edge_id}"),
-        ChangeOp::AddAnnotation { annotation } => format!(
-            "+ annotation: {} on {}",
-            annotation.aspect_id, annotation.target
-        ),
-        ChangeOp::RemoveAnnotation { annotation_id } => format!("- annotation: {annotation_id}"),
-        ChangeOp::SetGroupMembership { group_id, members } => {
-            format!("~ group {}: {} members", group_id, members.len())
-        }
-    }
 }
 
 /// Build the operation described by `args`

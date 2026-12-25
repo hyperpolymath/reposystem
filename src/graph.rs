@@ -438,16 +438,44 @@ impl EcosystemGraph {
     /// Returns an error if the scenario or a base is missing, the bases form a
     /// loop, or an operation no longer fits the graph.
     pub fn with_scenario(&self, name_or_id: &str) -> Result<Self> {
-        let mut scenario = self.find_scenario(name_or_id)?;
-        let mut chain = vec![scenario];
-        while let Some(base) = &scenario.base {
-            scenario = self.find_scenario(base)?;
-            if chain.iter().any(|s| s.id == scenario.id) {
-                anyhow::bail!("Scenario {} is its own base", scenario.id);
-            }
-            chain.push(scenario);
+        let mut graph = self.working_copy();
+        for (scenario_id, op) in self.scenario_ops(name_or_id)? {
+            graph
+                .apply_op(op)
+                .with_context(|| format!("Cannot apply {scenario_id}"))?;
         }
+        Ok(graph)
+    }
 
+    /// The changes that would bring this graph to a scenario, in order, each
+    /// with the change that undoes it.
+    ///
+    /// Changes that are already in effect are left out, so a base scenario that
+    /// has been applied does not get in the way of the next one.
+    ///
+    /// # Errors
+    /// Returns an error if the scenario or a base is missing, or an operation
+    /// does not fit the graph.
+    pub fn changes_for_scenario(&self, name_or_id: &str) -> Result<Vec<(ChangeOp, ChangeOp)>> {
+        let mut graph = self.working_copy();
+        let mut changes = Vec::new();
+        for (scenario_id, op) in self.scenario_ops(name_or_id)? {
+            if graph.in_effect(op) {
+                continue;
+            }
+            let undo = graph
+                .undo_of(op)
+                .with_context(|| format!("Cannot apply {scenario_id}"))?;
+            graph
+                .apply_op(op)
+                .with_context(|| format!("Cannot apply {scenario_id}"))?;
+            changes.push((op.clone(), undo));
+        }
+        Ok(changes)
+    }
+
+    /// A copy of all stores that can be changed freely.
+    pub(crate) fn working_copy(&self) -> Self {
         let mut graph = Self {
             store: self.store.clone(),
             aspects: self.aspects.clone(),
@@ -457,18 +485,103 @@ impl EcosystemGraph {
             ..Self::new()
         };
         graph.rebuild_graph();
-        for scenario in chain.iter().rev() {
-            for changeset in &self.store.changesets {
-                if changeset.scenario_id == scenario.id {
-                    for op in &changeset.ops {
-                        graph
-                            .apply_op(op)
-                            .with_context(|| format!("Cannot apply {}", scenario.id))?;
-                    }
-                }
+        graph
+    }
+
+    /// Operations of a scenario with their scenario IDs: outermost base first.
+    fn scenario_ops(&self, name_or_id: &str) -> Result<Vec<(&str, &ChangeOp)>> {
+        let mut scenario = self.find_scenario(name_or_id)?;
+        let mut chain = vec![scenario];
+        while let Some(base) = &scenario.base {
+            scenario = self.find_scenario(base)?;
+            if chain.iter().any(|s| s.id == scenario.id) {
+                anyhow::bail!("Scenario {} is its own base", scenario.id);
             }
+            chain.push(scenario);
         }
-        Ok(graph)
+        Ok(chain
+            .iter()
+            .rev()
+            .flat_map(|s| {
+                let changesets = self.store.changesets.iter();
+                changesets
+                    .filter(|c| c.scenario_id == s.id)
+                    .flat_map(|c| c.ops.iter().map(|op| (s.id.as_str(), op)))
+            })
+            .collect())
+    }
+
+    /// Whether an operation would change nothing.
+    fn in_effect(&self, op: &ChangeOp) -> bool {
+        let has_edge = |id: &str| self.store.edges.iter().any(|e| e.id == id);
+        let annotation = |id: &str| self.aspects.annotations.iter().find(|a| a.id == id);
+        match op {
+            ChangeOp::AddEdge { edge } => has_edge(&edge.id),
+            ChangeOp::RemoveEdge { edge_id } => !has_edge(edge_id),
+            ChangeOp::AddAnnotation { annotation: new } => {
+                annotation(&new.id).is_some_and(|old| same(old, new))
+            }
+            ChangeOp::RemoveAnnotation { annotation_id } => annotation(annotation_id).is_none(),
+            ChangeOp::SetGroupMembership { group_id, members } => self
+                .store
+                .groups
+                .iter()
+                .any(|g| g.id == *group_id && g.members == *members),
+        }
+    }
+
+    /// The operation that would restore the current state after `op`.
+    fn undo_of(&self, op: &ChangeOp) -> Result<ChangeOp> {
+        let annotation = |id: &str| self.aspects.annotations.iter().find(|a| a.id == id);
+        Ok(match op {
+            ChangeOp::AddEdge { edge } => ChangeOp::RemoveEdge {
+                edge_id: edge.id.clone(),
+            },
+            ChangeOp::RemoveEdge { edge_id } => ChangeOp::AddEdge {
+                edge: self
+                    .store
+                    .edges
+                    .iter()
+                    .find(|e| e.id == *edge_id)
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("Edge not found: {edge_id}"))?,
+            },
+            ChangeOp::AddAnnotation { annotation: new } => match annotation(&new.id) {
+                Some(old) => ChangeOp::AddAnnotation {
+                    annotation: old.clone(),
+                },
+                None => ChangeOp::RemoveAnnotation {
+                    annotation_id: new.id.clone(),
+                },
+            },
+            ChangeOp::RemoveAnnotation { annotation_id } => ChangeOp::AddAnnotation {
+                annotation: annotation(annotation_id)
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("Annotation not found: {annotation_id}"))?,
+            },
+            ChangeOp::SetGroupMembership { group_id, .. } => ChangeOp::SetGroupMembership {
+                group_id: group_id.clone(),
+                members: self
+                    .store
+                    .groups
+                    .iter()
+                    .find(|g| g.id == *group_id)
+                    .map(|g| g.members.clone())
+                    .ok_or_else(|| anyhow::anyhow!("Group not found: {group_id}"))?,
+            },
+        })
+    }
+
+    /// Make a planned change, if the graph is still as it was when planning.
+    ///
+    /// # Errors
+    /// Returns an error, and changes nothing, if the change is already in
+    /// effect or `undo` would no longer restore the current state.
+    pub(crate) fn apply_planned(&mut self, change: &ChangeOp, undo: &ChangeOp) -> Result<()> {
+        if self.in_effect(change) || !same(&self.undo_of(change)?, undo) {
+            anyhow::bail!("The graph has changed since this was planned; create a new plan");
+        }
+        self.apply_op(change)
     }
 
     /// Apply one scenario operation to this graph.
@@ -771,6 +884,14 @@ impl EcosystemGraph {
         });
 
         serde_json::to_string_pretty(&value).context("Failed to serialize estate export")
+    }
+}
+
+/// Whether two values are the same as stored.
+fn same<T: serde::Serialize>(a: &T, b: &T) -> bool {
+    match (serde_json::to_value(a), serde_json::to_value(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
     }
 }
 

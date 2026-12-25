@@ -401,8 +401,17 @@ fn run_audit_log(data_dir: &Path, plan_name: Option<String>) -> Result<()> {
     Ok(())
 }
 
-/// Execute a single operation
+/// Execute a single operation. If it fails, the bindings are left as they were.
 fn execute_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
+    let bindings = graph.slots.bindings.clone();
+    let result = try_operation(graph, op);
+    if result.is_err() {
+        graph.slots.bindings = bindings;
+    }
+    result
+}
+
+fn try_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
     match op {
         PlanOp::SwitchBinding {
             binding_id,
@@ -537,6 +546,7 @@ fn execute_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
             }
             Ok(())
         }
+        PlanOp::GraphChange { change, undo, .. } => graph.apply_planned(change, undo),
         PlanOp::FileChange {
             repo_id,
             file_path,
@@ -608,6 +618,17 @@ fn reverse_operation(op: &PlanOp) -> Option<PlanOp> {
             risk: *risk,
             reason: format!("Rollback: {}", reason),
         }),
+        PlanOp::GraphChange {
+            change,
+            undo,
+            risk,
+            reason,
+        } => Some(PlanOp::GraphChange {
+            change: undo.clone(),
+            undo: change.clone(),
+            risk: *risk,
+            reason: format!("Rollback: {}", reason),
+        }),
         PlanOp::FileChange { .. } => {
             // File changes can't be automatically reversed
             None
@@ -615,9 +636,13 @@ fn reverse_operation(op: &PlanOp) -> Option<PlanOp> {
     }
 }
 
-/// Execute rollback for a failed plan
-fn execute_rollback(graph: &mut EcosystemGraph, plan: &Plan, up_to_index: usize) -> Result<String> {
-    let rollback_ops: Vec<PlanOp> = plan.operations[..=up_to_index]
+/// Undo the operations before the one that failed, which changed nothing itself
+fn execute_rollback(
+    graph: &mut EcosystemGraph,
+    plan: &Plan,
+    failed_index: usize,
+) -> Result<String> {
+    let rollback_ops: Vec<PlanOp> = plan.operations[..failed_index]
         .iter()
         .rev()
         .filter_map(|op| reverse_operation(op))

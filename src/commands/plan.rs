@@ -7,7 +7,7 @@ use chrono::Utc;
 use std::path::Path;
 
 use crate::graph::EcosystemGraph;
-use crate::types::{Plan, PlanDiff, PlanOp, PlanStatus, RiskLevel, SlotBinding};
+use crate::types::{ChangeOp, Plan, PlanDiff, PlanOp, PlanStatus, RiskLevel, SlotBinding};
 
 /// Arguments for plan creation
 pub struct PlanArgs {
@@ -56,15 +56,8 @@ fn create_plan(data_dir: &Path, args: PlanArgs) -> Result<()> {
     let scenario_id = scenario.id.clone();
     let scenario_name = scenario.name.clone();
 
-    // Get the changeset for this scenario
-    let changeset = graph
-        .store
-        .changesets
-        .iter()
-        .find(|c| c.scenario_id == scenario_id);
-
     // Generate plan operations from the scenario's changeset and current bindings
-    let operations = generate_plan_operations(&graph, &scenario_id, changeset)?;
+    let operations = generate_plan_operations(&graph, &scenario_id)?;
 
     // Calculate overall risk
     let overall_risk = Plan::calculate_overall_risk(&operations);
@@ -103,38 +96,28 @@ fn create_plan(data_dir: &Path, args: PlanArgs) -> Result<()> {
     println!("  Operations: {}", plan.operations.len());
     println!("  Overall risk: {:?}", plan.overall_risk);
     println!();
-    println!(
-        "Use 'reposystem plan diff --name {}' to preview changes",
-        plan.id
-    );
+    println!("Use 'reposystem plan diff {}' to preview changes", plan.id);
 
     Ok(())
 }
 
 /// Generate plan operations from a scenario
-fn generate_plan_operations(
-    graph: &EcosystemGraph,
-    _scenario_id: &str,
-    changeset: Option<&crate::types::ChangeSet>,
-) -> Result<Vec<PlanOp>> {
-    let mut operations = Vec::new();
-
-    // If there's a changeset, analyze it for binding-related changes
-    if let Some(cs) = changeset {
-        for op in &cs.ops {
-            match op {
-                crate::types::ChangeOp::AddEdge { edge } => {
-                    // Adding an edge might indicate a new binding relationship
-                    // For now, we note it as informational
-                    tracing::debug!("Scenario adds edge: {} -> {}", edge.from, edge.to);
-                }
-                crate::types::ChangeOp::RemoveEdge { edge_id } => {
-                    tracing::debug!("Scenario removes edge: {}", edge_id);
-                }
-                _ => {}
-            }
-        }
-    }
+fn generate_plan_operations(graph: &EcosystemGraph, scenario_id: &str) -> Result<Vec<PlanOp>> {
+    // The scenario's own changes come first
+    let mut operations: Vec<PlanOp> = graph
+        .changes_for_scenario(scenario_id)?
+        .into_iter()
+        .map(|(change, undo)| PlanOp::GraphChange {
+            // Dropping a dependency can break its consumers
+            risk: match change {
+                ChangeOp::RemoveEdge { .. } => RiskLevel::Medium,
+                _ => RiskLevel::Low,
+            },
+            change,
+            undo,
+            reason: format!("Part of {scenario_id}"),
+        })
+        .collect();
 
     // Compare current bindings to desired state
     // For each slot used by consumers, check if the binding should change
@@ -272,6 +255,7 @@ fn generate_plan_diff(plan: &Plan) -> PlanDiff {
     let mut bindings_created = 0;
     let mut bindings_removed = 0;
     let mut files_affected = 0;
+    let mut graph_changes = 0;
     let file_diffs = Vec::new();
 
     for op in &plan.operations {
@@ -280,6 +264,7 @@ fn generate_plan_diff(plan: &Plan) -> PlanDiff {
             PlanOp::CreateBinding { .. } => bindings_created += 1,
             PlanOp::RemoveBinding { .. } => bindings_removed += 1,
             PlanOp::FileChange { .. } => files_affected += 1,
+            PlanOp::GraphChange { .. } => graph_changes += 1,
         }
     }
 
@@ -289,6 +274,7 @@ fn generate_plan_diff(plan: &Plan) -> PlanDiff {
         bindings_created,
         bindings_removed,
         files_affected,
+        graph_changes,
         file_diffs,
     }
 }
@@ -421,6 +407,7 @@ fn show_diff(data_dir: &Path, name: Option<String>) -> Result<()> {
         println!("  Bindings created: {}", d.bindings_created);
         println!("  Bindings removed: {}", d.bindings_removed);
         println!("  Files affected: {}", d.files_affected);
+        println!("  Graph changes: {}", d.graph_changes);
         println!();
 
         if !d.file_diffs.is_empty() {
@@ -471,6 +458,7 @@ fn show_diff(data_dir: &Path, name: Option<String>) -> Result<()> {
                 println!("   Was: {}", provider_id);
                 println!("   Reason: {}", reason);
             }
+            PlanOp::GraphChange { reason, .. } => println!("   Reason: {}", reason),
             PlanOp::FileChange {
                 file_path,
                 change_type,
@@ -490,10 +478,7 @@ fn show_diff(data_dir: &Path, name: Option<String>) -> Result<()> {
     }
 
     println!();
-    println!(
-        "To apply this plan (in f4): reposystem apply --plan {}",
-        plan.id
-    );
+    println!("To apply this plan: reposystem apply apply {}", plan.id);
 
     Ok(())
 }
@@ -534,7 +519,7 @@ fn generate_rollback(data_dir: &Path, name: Option<String>) -> Result<()> {
 
     println!();
     println!(
-        "Rollback plan saved. Use 'reposystem plan show --name {}' to review.",
+        "Rollback plan saved. Use 'reposystem plan show {}' to review.",
         rollback_id
     );
 

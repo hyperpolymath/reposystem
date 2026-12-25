@@ -163,3 +163,71 @@ fn compare_lists_the_operations() {
     let out = yard.ok("scenario compare next");
     assert!(out.contains("+ edge: repo:gh:t/beta"), "{out}");
 }
+
+/// `next` adds beta>gamma, removes alpha>beta and puts two repos in "core".
+fn planned() -> Yard {
+    let yard = Yard::new();
+    yard.ok("scenario add-op next --op add-edge --from beta --to gamma");
+    yard.ok("scenario add-op next --op remove-edge --from alpha --to beta");
+    yard.ok("scenario add-op next --op set-group --group core --repos beta,gamma");
+    yard.ok("plan create p --scenario next");
+    yard
+}
+
+fn as_json(store: &GraphStore) -> serde_json::Value {
+    serde_json::to_value(store).unwrap()
+}
+
+#[test]
+fn a_plan_carries_out_the_scenario_and_undo_restores_the_graph() {
+    let yard = planned();
+    let before = as_json(&yard.export(""));
+    let wanted = as_json(&yard.export("next"));
+
+    let shown = yard.ok("plan show p");
+    assert!(shown.contains("Operations (3)"), "{shown}");
+    assert!(yard.ok("plan diff p").contains("Graph changes: 3"));
+    yard.ok("apply apply p --dry-run");
+    assert_eq!(as_json(&yard.export("")), before);
+
+    assert!(yard.ok("apply apply p").contains("applied successfully"));
+    assert_eq!(as_json(&yard.export("")), wanted);
+
+    assert!(yard.ok("apply undo p").contains("undone successfully"));
+    let mut after = yard.export("");
+    after.edges.sort_by(|a, b| a.id.cmp(&b.id));
+    assert_eq!(as_json(&after), before);
+}
+
+#[test]
+fn a_failed_apply_rolls_back_only_its_own_changes() {
+    let yard = planned();
+    // The second operation can no longer remove this edge.
+    yard.ok("edge remove --from alpha --to beta");
+    let out = yard.ok("apply apply p --auto-rollback");
+    assert!(out.contains("The graph has changed"), "{out}");
+    assert!(out.contains("rolled back due to failure"), "{out}");
+    assert!(yard.edges("").is_empty());
+    assert_eq!(yard.export("").groups[0].members.len(), 1);
+}
+
+#[test]
+fn a_failed_operation_does_not_undo_earlier_manual_work() {
+    let yard = planned();
+    // The first operation finds its edge already there, made by hand.
+    yard.ok("edge add --from beta --to gamma");
+    yard.ok("apply apply p --auto-rollback");
+    assert_eq!(yard.edges(""), ["alpha>beta", "beta>gamma"]);
+}
+
+#[test]
+fn a_plan_skips_what_an_applied_base_already_did() {
+    let yard = planned();
+    yard.ok("scenario create later --base next");
+    yard.ok("scenario add-op later --op add-edge --from alpha --to gamma");
+    yard.ok("apply apply p");
+    yard.ok("plan create q --scenario later");
+    assert!(yard.ok("plan show q").contains("Operations (1)"));
+    yard.ok("apply apply q");
+    assert_eq!(yard.edges(""), ["beta>gamma", "alpha>gamma"]);
+}

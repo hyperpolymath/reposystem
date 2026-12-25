@@ -1491,6 +1491,7 @@ fn test_plans_round_trip() {
         bindings_created: 1,
         bindings_removed: 0,
         files_affected: 0,
+        graph_changes: 0,
         file_diffs: vec![],
     };
 

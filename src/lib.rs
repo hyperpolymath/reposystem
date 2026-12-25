@@ -637,6 +637,29 @@ pub mod types {
         },
     }
 
+    impl ChangeOp {
+        /// One-line description of this operation
+        #[must_use]
+        pub fn description(&self) -> String {
+            match self {
+                ChangeOp::AddEdge { edge } => {
+                    format!("+ edge: {} -> {} ({:?})", edge.from, edge.to, edge.rel)
+                }
+                ChangeOp::RemoveEdge { edge_id } => format!("- edge: {edge_id}"),
+                ChangeOp::AddAnnotation { annotation } => format!(
+                    "+ annotation: {} on {}",
+                    annotation.aspect_id, annotation.target
+                ),
+                ChangeOp::RemoveAnnotation { annotation_id } => {
+                    format!("- annotation: {annotation_id}")
+                }
+                ChangeOp::SetGroupMembership { group_id, members } => {
+                    format!("~ group {}: {} members", group_id, members.len())
+                }
+            }
+        }
+    }
+
     /// Change set for a scenario
     #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct ChangeSet {
@@ -1045,6 +1068,17 @@ pub mod types {
             /// Risk level
             risk: RiskLevel,
         },
+        /// Make a scenario's change to the graph
+        GraphChange {
+            /// The change to make
+            change: ChangeOp,
+            /// The change that restores the state seen when planning
+            undo: ChangeOp,
+            /// Risk level
+            risk: RiskLevel,
+            /// Reason for the change
+            reason: String,
+        },
     }
 
     impl PlanOp {
@@ -1056,6 +1090,7 @@ pub mod types {
                 PlanOp::CreateBinding { risk, .. } => *risk,
                 PlanOp::RemoveBinding { risk, .. } => *risk,
                 PlanOp::FileChange { risk, .. } => *risk,
+                PlanOp::GraphChange { risk, .. } => *risk,
             }
         }
 
@@ -1101,6 +1136,7 @@ pub mod types {
                 } => {
                     format!("{:?} {} in {}", change_type, file_path, repo_id)
                 }
+                PlanOp::GraphChange { change, .. } => change.description(),
             }
         }
     }
@@ -1217,6 +1253,9 @@ pub mod types {
         pub bindings_removed: usize,
         /// Number of files affected
         pub files_affected: usize,
+        /// Number of changes to edges, groups and annotations
+        #[serde(default)]
+        pub graph_changes: usize,
         /// Individual file diffs (unified format)
         pub file_diffs: Vec<FileDiff>,
     }
@@ -1330,6 +1369,14 @@ pub mod types {
                             consumer_id: consumer_id.clone(),
                             slot_id: slot_id.clone(),
                             provider_id: provider_id.clone(),
+                            risk: *risk,
+                            reason: format!("Rollback of plan {}", plan.id),
+                        }),
+                        PlanOp::GraphChange {
+                            change, undo, risk, ..
+                        } => Some(PlanOp::GraphChange {
+                            change: undo.clone(),
+                            undo: change.clone(),
                             risk: *risk,
                             reason: format!("Rollback of plan {}", plan.id),
                         }),

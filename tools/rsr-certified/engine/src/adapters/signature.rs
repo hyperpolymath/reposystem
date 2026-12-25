@@ -70,12 +70,15 @@ mod tests {
     use crate::adapters::{AdapterConfig, AdapterFactory, Headers, PlatformAdapter};
     use crate::RsrError;
 
-    // Test vector from GitHub's "Validating webhook deliveries" documentation.
-    const SECRET: &str = "It's a Secret to Everybody";
-    const BODY: &[u8] = b"Hello, World!";
-    const HEX: &str = "757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17";
+    // Test case 1 of RFC 4231: HMAC-SHA-256 with a key of twenty 0x0b bytes.
+    const BODY: &[u8] = b"Hi There";
+    const HEX: &str = "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7";
 
-    /// Platform, header, and value that authenticates `BODY` with `SECRET`.
+    fn key() -> String {
+        "\x0b".repeat(20)
+    }
+
+    /// Platform, header, and value that authenticates `BODY` with `key()`.
     fn schemes() -> Vec<(&'static str, &'static str, String)> {
         vec![
             ("github", "x-hub-signature-256", format!("sha256={HEX}")),
@@ -83,7 +86,7 @@ mod tests {
             ("gitea", "x-hub-signature-256", format!("sha256={HEX}")),
             ("forgejo", "x-gitea-signature", HEX.into()),
             ("bitbucket", "x-hub-signature", format!("sha256={HEX}")),
-            ("gitlab", "x-gitlab-token", SECRET.into()),
+            ("gitlab", "x-gitlab-token", key()),
         ]
     }
 
@@ -117,7 +120,7 @@ mod tests {
     #[test]
     fn accepts_the_right_credential() {
         for (platform, name, value) in schemes() {
-            let got = verify(platform, Some(SECRET), Some((name, &value)), BODY);
+            let got = verify(platform, Some(&key()), Some((name, &value)), BODY);
             assert!(matches!(got, Ok(true)), "{platform} {name}: {got:?}");
         }
     }
@@ -139,7 +142,7 @@ mod tests {
                 bytes[i] = if bytes[i] == b'0' { b'1' } else { b'0' };
                 bad.push(String::from_utf8(bytes).unwrap());
             }
-            let adapter = adapter(platform, Some(SECRET));
+            let adapter = adapter(platform, Some(&key()));
             for credential in bad {
                 let got = check(adapter.as_ref(), Some((name, &credential)), BODY);
                 assert!(
@@ -153,7 +156,7 @@ mod tests {
     #[test]
     fn rejects_a_missing_credential() {
         for (platform, ..) in schemes() {
-            let got = verify(platform, Some(SECRET), None, BODY);
+            let got = verify(platform, Some(&key()), None, BODY);
             assert!(
                 matches!(got, Err(RsrError::WebhookVerification)),
                 "{platform}: {got:?}"
@@ -169,7 +172,7 @@ mod tests {
             assert!(!matches!(other, Ok(true)), "{platform} secret");
             // GitLab's token does not cover the body.
             if platform != "gitlab" {
-                let changed = verify(platform, Some(SECRET), header, b"Hello, World?");
+                let changed = verify(platform, Some(&key()), header, b"Hi there");
                 assert!(!matches!(changed, Ok(true)), "{platform} body");
             }
         }

@@ -110,6 +110,10 @@ enum Commands {
         /// Filter by aspect
         #[arg(long)]
         aspect: Option<String>,
+
+        /// Export the graph as it would be under this scenario
+        #[arg(long)]
+        scenario: Option<String>,
     },
 
     /// Manage edges (relationships) between repositories
@@ -186,15 +190,55 @@ enum Commands {
 
     /// Manage scenarios
     Scenario {
-        /// Action: create, delete, list, show, compare
+        /// Action: create, delete, list, show, compare, add-op, remove-op
         action: String,
 
-        /// Scenario name (required for create/delete/show/compare)
+        /// Scenario name (required for all but list)
         name: Option<String>,
 
         /// Base scenario for comparison
         #[arg(long)]
         base: Option<String>,
+
+        /// Operation to add: add-edge, remove-edge, set-group
+        #[arg(long)]
+        op: Option<String>,
+
+        /// Edge source repository (add-edge, remove-edge)
+        #[arg(long)]
+        from: Option<String>,
+
+        /// Edge target repository (add-edge, remove-edge)
+        #[arg(long)]
+        to: Option<String>,
+
+        /// Relation type of the new edge [default: uses]
+        #[arg(long)]
+        rel: Option<String>,
+
+        /// Channel of the new edge [default: unknown]
+        #[arg(long)]
+        channel: Option<String>,
+
+        /// Label of the new edge
+        #[arg(long)]
+        label: Option<String>,
+
+        /// Edge ID to remove, instead of --from and --to
+        #[arg(long)]
+        edge: Option<String>,
+
+        /// Group whose members to set (set-group)
+        #[arg(long)]
+        group: Option<String>,
+
+        /// New group members (set-group), comma-separated
+        #[arg(long, value_delimiter = ',')]
+        repos: Vec<String>,
+
+        /// Number of the operation to remove, as shown by `show`
+        #[arg(long)]
+        index: Option<usize>,
     },
 
     /// Manage slots (swappable capabilities)
@@ -413,7 +457,8 @@ fn main() -> Result<()> {
             format,
             output,
             aspect,
-        } => commands::export::run(&format, output, aspect),
+            scenario,
+        } => commands::export::run(&format, output, aspect, scenario.as_deref()),
         Commands::Edge {
             action,
             from,
@@ -445,7 +490,35 @@ fn main() -> Result<()> {
             };
             commands::aspect::run(&action, target, aspect, args)
         }
-        Commands::Scenario { action, name, base } => commands::scenario::run(&action, name, base),
+        Commands::Scenario {
+            action,
+            name,
+            base,
+            op,
+            from,
+            to,
+            rel,
+            channel,
+            label,
+            edge,
+            group,
+            repos,
+            index,
+        } => {
+            let args = commands::scenario::OpArgs {
+                op,
+                from,
+                to,
+                rel,
+                channel,
+                label,
+                edge,
+                group,
+                repos,
+                index,
+            };
+            commands::scenario::run(&action, name, base, args)
+        }
         Commands::Slot {
             action,
             name,

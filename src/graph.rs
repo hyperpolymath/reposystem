@@ -3,8 +3,8 @@
 //! Graph data structures and algorithms for the ecosystem graph
 
 use crate::types::{
-    AspectStore, AuditStore, Edge, ExternalSeam, GraphStore, Group, PlanStore, RelationType, Repo,
-    SlotStore,
+    AspectStore, AuditStore, ChangeOp, Edge, ExternalSeam, GraphStore, Group, PlanStore,
+    RelationType, Repo, Scenario, SlotStore,
 };
 use crate::verisimdb::VeriSimDbClient;
 use anyhow::{Context, Result};
@@ -415,6 +415,93 @@ impl EcosystemGraph {
                 .collect(),
             None => vec![],
         }
+    }
+
+    /// The scenario with this name or ID.
+    ///
+    /// # Errors
+    /// Returns an error if there is none.
+    pub fn find_scenario(&self, name_or_id: &str) -> Result<&Scenario> {
+        self.store
+            .scenarios
+            .iter()
+            .find(|s| s.id == name_or_id || s.name == name_or_id)
+            .ok_or_else(|| anyhow::anyhow!("Scenario not found: {name_or_id}"))
+    }
+
+    /// The graph as it would be under a scenario.
+    ///
+    /// Applies the operations of the scenario's bases, outermost first, then
+    /// its own. The stored graph is not changed.
+    ///
+    /// # Errors
+    /// Returns an error if the scenario or a base is missing, the bases form a
+    /// loop, or an operation no longer fits the graph.
+    pub fn with_scenario(&self, name_or_id: &str) -> Result<Self> {
+        let mut scenario = self.find_scenario(name_or_id)?;
+        let mut chain = vec![scenario];
+        while let Some(base) = &scenario.base {
+            scenario = self.find_scenario(base)?;
+            if chain.iter().any(|s| s.id == scenario.id) {
+                anyhow::bail!("Scenario {} is its own base", scenario.id);
+            }
+            chain.push(scenario);
+        }
+
+        let mut graph = Self {
+            store: self.store.clone(),
+            aspects: self.aspects.clone(),
+            slots: self.slots.clone(),
+            plans: self.plans.clone(),
+            audit: self.audit.clone(),
+            ..Self::new()
+        };
+        graph.rebuild_graph();
+        for scenario in chain.iter().rev() {
+            for changeset in &self.store.changesets {
+                if changeset.scenario_id == scenario.id {
+                    for op in &changeset.ops {
+                        graph
+                            .apply_op(op)
+                            .with_context(|| format!("Cannot apply {}", scenario.id))?;
+                    }
+                }
+            }
+        }
+        Ok(graph)
+    }
+
+    /// Apply one scenario operation to this graph.
+    fn apply_op(&mut self, op: &ChangeOp) -> Result<()> {
+        match op {
+            ChangeOp::AddEdge { edge } => self.add_edge(edge.clone())?,
+            ChangeOp::RemoveEdge { edge_id } => {
+                let before = self.store.edges.len();
+                self.store.edges.retain(|e| e.id != *edge_id);
+                if self.store.edges.len() == before {
+                    anyhow::bail!("Edge not found: {edge_id}");
+                }
+                self.rebuild_graph();
+            }
+            ChangeOp::AddAnnotation { annotation } => {
+                let annotations = &mut self.aspects.annotations;
+                annotations.retain(|a| a.id != annotation.id);
+                annotations.push(annotation.clone());
+            }
+            ChangeOp::RemoveAnnotation { annotation_id } => {
+                self.aspects.annotations.retain(|a| a.id != *annotation_id);
+            }
+            ChangeOp::SetGroupMembership { group_id, members } => {
+                self.store
+                    .groups
+                    .iter_mut()
+                    .find(|g| g.id == *group_id)
+                    .ok_or_else(|| anyhow::anyhow!("Group not found: {group_id}"))?
+                    .members
+                    .clone_from(members);
+            }
+        }
+        Ok(())
     }
 
     /// Resolve an aspect given by name, display name or ID to its ID.

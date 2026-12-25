@@ -50,7 +50,12 @@ impl ExportFormat {
 }
 
 /// Run the export command
-pub fn run(format: &str, output: Option<PathBuf>, aspect: Option<String>) -> Result<()> {
+pub fn run(
+    format: &str,
+    output: Option<PathBuf>,
+    aspect: Option<String>,
+    scenario: Option<&str>,
+) -> Result<()> {
     info!("Exporting to {}", format);
 
     let export_format = ExportFormat::from_str(format).ok_or_else(|| {
@@ -67,6 +72,11 @@ pub fn run(format: &str, output: Option<PathBuf>, aspect: Option<String>) -> Res
 
     if graph.is_empty() {
         eprintln!("Warning: Graph is empty. Run 'reposystem scan' first.");
+    }
+
+    // Apply the scenario first, so that the filter sees its changes
+    if let Some(scenario) = scenario {
+        graph = graph.with_scenario(scenario)?;
     }
 
     // Apply aspect filter if specified

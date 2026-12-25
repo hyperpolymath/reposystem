@@ -231,3 +231,39 @@ fn a_plan_skips_what_an_applied_base_already_did() {
     yard.ok("apply apply q");
     assert_eq!(yard.edges(""), ["beta>gamma", "alpha>gamma"]);
 }
+
+#[test]
+fn annotations_can_be_planned_applied_and_undone() {
+    let yard = Yard::new();
+    yard.ok("aspect tag --target alpha --aspect docs --reason old");
+    let add = "scenario add-op next --op";
+    yard.ok(&format!(
+        "{add} add-annotation --target beta --aspect security --weight 2 --polarity risk"
+    ));
+    yard.ok(&format!(
+        "{add} add-annotation --target alpha --aspect docs --reason new"
+    ));
+    yard.ok(&format!(
+        "{add} remove-annotation --target beta --aspect security"
+    ));
+    yard.ok("scenario remove-op next --index 3");
+    yard.fails(
+        &format!("{add} remove-annotation --target gamma --aspect docs"),
+        "No docs annotation",
+    );
+    yard.fails(&format!("{add} add-annotation --target beta"), "--aspect");
+    yard.fails(
+        &format!("{add} add-annotation --target beta --aspect nope"),
+        "Unknown aspect",
+    );
+
+    let list = |yard: &Yard, aspect: &str| yard.ok(&format!("aspect filter --aspect {aspect}"));
+    assert!(list(&yard, "security").contains("No security annotations"));
+    yard.ok("plan create p --scenario next");
+    yard.ok("apply apply p");
+    assert!(list(&yard, "security").contains("beta [weight: 2]"));
+    assert!(list(&yard, "docs").contains("new"));
+    yard.ok("apply undo p");
+    assert!(list(&yard, "security").contains("No security annotations"));
+    assert!(list(&yard, "docs").contains("old"));
+}

@@ -200,7 +200,8 @@ enum Commands {
         #[arg(long)]
         base: Option<String>,
 
-        /// Operation to add: add-edge, remove-edge, set-group
+        /// Operation to add: add-edge, remove-edge, set-group, add-annotation,
+        /// remove-annotation
         #[arg(long)]
         op: Option<String>,
 
@@ -235,6 +236,26 @@ enum Commands {
         /// New group members (set-group), comma-separated
         #[arg(long, value_delimiter = ',')]
         repos: Vec<String>,
+
+        /// Repository or edge an annotation is on
+        #[arg(long)]
+        target: Option<String>,
+
+        /// Aspect of an annotation
+        #[arg(long)]
+        aspect: Option<String>,
+
+        /// Weight of the new annotation (0-3)
+        #[arg(long)]
+        weight: Option<u8>,
+
+        /// Polarity of the new annotation: risk, strength, neutral
+        #[arg(long)]
+        polarity: Option<String>,
+
+        /// Reason for the new annotation
+        #[arg(long)]
+        reason: Option<String>,
 
         /// Number of the operation to remove, as shown by `show`
         #[arg(long)]
@@ -503,6 +524,11 @@ fn main() -> Result<()> {
             edge,
             group,
             repos,
+            target,
+            aspect,
+            weight,
+            polarity,
+            reason,
             index,
         } => {
             let args = commands::scenario::OpArgs {
@@ -515,6 +541,11 @@ fn main() -> Result<()> {
                 edge,
                 group,
                 repos,
+                target,
+                aspect,
+                weight,
+                polarity,
+                reason,
                 index,
             };
             commands::scenario::run(&action, name, base, args)

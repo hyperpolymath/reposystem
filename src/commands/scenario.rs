@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2025 Jonathan D.A. Jewell
 //! Scenario management commands - create, compare, and switch between scenarios
 
+use super::aspect::{build_annotation, resolve_target, AspectArgs};
 use super::edge::{build_edge, resolve_repo_id, EdgeSpec};
 use crate::graph::EcosystemGraph;
 use crate::types::{ChangeOp, ChangeSet, Scenario};
@@ -12,7 +13,8 @@ use std::path::PathBuf;
 /// The operation that `add-op` and `remove-op` work on
 #[derive(Default)]
 pub struct OpArgs {
-    /// Operation type: add-edge, remove-edge or set-group
+    /// Operation type: add-edge, remove-edge, set-group, add-annotation or
+    /// remove-annotation
     pub op: Option<String>,
     /// Source repository of an edge
     pub from: Option<String>,
@@ -30,6 +32,16 @@ pub struct OpArgs {
     pub group: Option<String>,
     /// Members for set-group
     pub repos: Vec<String>,
+    /// Repo or edge that an annotation is on
+    pub target: Option<String>,
+    /// Aspect of an annotation
+    pub aspect: Option<String>,
+    /// Weight of a new annotation (0-3)
+    pub weight: Option<u8>,
+    /// Polarity of a new annotation
+    pub polarity: Option<String>,
+    /// Reason for a new annotation
+    pub reason: Option<String>,
     /// Number of the operation to remove, as `show` prints it
     pub index: Option<usize>,
 }
@@ -317,6 +329,10 @@ fn build_op(graph: &EcosystemGraph, args: &OpArgs) -> Result<ChangeOp> {
         (Some(from), Some(to)) => Ok((from, to)),
         _ => anyhow::bail!("--from and --to are required"),
     };
+    let annotated = || match (args.target.as_deref(), args.aspect.as_deref()) {
+        (Some(target), Some(aspect)) => Ok((target, aspect)),
+        _ => anyhow::bail!("--target and --aspect are required"),
+    };
     match args.op.as_deref() {
         Some("add-edge") => {
             let (from, to) = endpoints()?;
@@ -376,11 +392,39 @@ fn build_op(graph: &EcosystemGraph, args: &OpArgs) -> Result<ChangeOp> {
                 .collect::<Result<_>>()?;
             Ok(ChangeOp::SetGroupMembership { group_id, members })
         }
+        Some("add-annotation") => {
+            let (target, aspect) = annotated()?;
+            let annotation = build_annotation(
+                graph,
+                target,
+                aspect,
+                AspectArgs {
+                    weight: args.weight,
+                    polarity: args.polarity.clone(),
+                    reason: args.reason.clone(),
+                    evidence: None,
+                },
+            )?;
+            Ok(ChangeOp::AddAnnotation { annotation })
+        }
+        Some("remove-annotation") => {
+            let (target, aspect) = annotated()?;
+            let (target, aspect_id) = (resolve_target(graph, target)?, graph.resolve_aspect(aspect)?);
+            let annotations = graph.aspects.annotations.iter();
+            let found = annotations
+                .filter(|a| a.target == target && a.aspect_id == aspect_id)
+                .map(|a| a.id.clone())
+                .next();
+            Ok(ChangeOp::RemoveAnnotation {
+                annotation_id: found
+                    .ok_or_else(|| anyhow::anyhow!("No {} annotation on {}", aspect, target))?,
+            })
+        }
         Some(other) => anyhow::bail!(
-            "Unknown operation: {}. Valid: add-edge, remove-edge, set-group",
+            "Unknown operation: {}. Valid: add-edge, remove-edge, set-group, add-annotation, remove-annotation",
             other
         ),
-        None => anyhow::bail!("--op is required: add-edge, remove-edge or set-group"),
+        None => anyhow::bail!("--op is required: add-edge, remove-edge, set-group, add-annotation or remove-annotation"),
     }
 }
 

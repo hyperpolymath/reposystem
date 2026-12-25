@@ -25,61 +25,9 @@ pub fn run(
             let target = target.ok_or_else(|| anyhow::anyhow!("--target is required"))?;
             let aspect_name = aspect.ok_or_else(|| anyhow::anyhow!("--aspect is required"))?;
 
-            // Resolve target (repo or edge)
-            let target_id = resolve_target(&graph, &target)?;
-
-            // Validate aspect exists
-            let aspect_id = format!("aspect:{}", aspect_name.to_lowercase());
-            if !graph.aspects.aspects.iter().any(|a| a.id == aspect_id) {
-                let valid: Vec<_> = graph.aspects.aspects.iter().map(|a| &a.name).collect();
-                anyhow::bail!("Unknown aspect: {}. Valid: {:?}", aspect_name, valid);
-            }
-
-            // Parse weight (0-3)
-            let weight = args.weight.unwrap_or(1).min(3);
-
-            // Parse polarity
-            let polarity = match args.polarity.as_deref().unwrap_or("neutral") {
-                "risk" | "weakness" | "concern" => Polarity::Risk,
-                "strength" | "positive" => Polarity::Strength,
-                "neutral" | "observation" => Polarity::Neutral,
-                other => anyhow::bail!(
-                    "Unknown polarity: {}. Valid: risk, strength, neutral",
-                    other
-                ),
-            };
-
-            // Generate annotation ID
-            let annotation_id = generate_annotation_id(&target_id, &aspect_id);
-
-            // Build evidence
-            let evidence = if let Some(ref ev) = args.evidence {
-                vec![Evidence {
-                    evidence_type: "manual".into(),
-                    reference: ev.clone(),
-                    excerpt: None,
-                    confidence: 1.0,
-                }]
-            } else {
-                vec![]
-            };
-
-            let annotation = AspectAnnotation {
-                kind: "AspectAnnotation".into(),
-                id: annotation_id.clone(),
-                target: target_id.clone(),
-                aspect_id: aspect_id.clone(),
-                weight,
-                polarity,
-                reason: args.reason.unwrap_or_else(|| "Manual annotation".into()),
-                evidence,
-                source: AnnotationSource {
-                    mode: "manual".into(),
-                    who: "user".into(),
-                    when: Utc::now(),
-                    rule_id: None,
-                },
-            };
+            let annotation = build_annotation(&graph, &target, &aspect_name, args)?;
+            let (weight, polarity) = (annotation.weight, annotation.polarity);
+            let (target_id, aspect_id) = (annotation.target.clone(), annotation.aspect_id.clone());
 
             // Check if annotation already exists, update if so
             if let Some(existing) = graph
@@ -235,8 +183,51 @@ pub struct AspectArgs {
     pub evidence: Option<String>,
 }
 
+/// Build an annotation of a repo or edge, without adding it to the graph.
+pub(crate) fn build_annotation(
+    graph: &EcosystemGraph,
+    target: &str,
+    aspect: &str,
+    args: AspectArgs,
+) -> Result<AspectAnnotation> {
+    let target = resolve_target(graph, target)?;
+    let aspect_id = graph.resolve_aspect(aspect)?;
+    let polarity = match args.polarity.as_deref().unwrap_or("neutral") {
+        "risk" | "weakness" | "concern" => Polarity::Risk,
+        "strength" | "positive" => Polarity::Strength,
+        "neutral" | "observation" => Polarity::Neutral,
+        other => anyhow::bail!(
+            "Unknown polarity: {}. Valid: risk, strength, neutral",
+            other
+        ),
+    };
+    let evidence = args.evidence.into_iter().map(|reference| Evidence {
+        evidence_type: "manual".into(),
+        reference,
+        excerpt: None,
+        confidence: 1.0,
+    });
+
+    Ok(AspectAnnotation {
+        kind: "AspectAnnotation".into(),
+        id: generate_annotation_id(&target, &aspect_id),
+        target,
+        aspect_id,
+        weight: args.weight.unwrap_or(1).min(3),
+        polarity,
+        reason: args.reason.unwrap_or_else(|| "Manual annotation".into()),
+        evidence: evidence.collect(),
+        source: AnnotationSource {
+            mode: "manual".into(),
+            who: "user".into(),
+            when: Utc::now(),
+            rule_id: None,
+        },
+    })
+}
+
 /// Resolve a target name to ID (repo or edge)
-fn resolve_target(graph: &EcosystemGraph, target: &str) -> Result<String> {
+pub(crate) fn resolve_target(graph: &EcosystemGraph, target: &str) -> Result<String> {
     // Check if it's already a full ID
     if target.starts_with("repo:") || target.starts_with("edge:") {
         return Ok(target.to_string());

@@ -19,9 +19,9 @@ pub enum ExportFormat {
     /// Unified estate-export envelope (all stores + estates + seams).
     /// This is what the front-ends (web/GUI/TUI) consume.
     EstateJson,
-    /// YAML format (future)
+    /// YAML format (GraphStore only)
     Yaml,
-    /// TOML format (future)
+    /// TOML format (GraphStore only)
     Toml,
 }
 
@@ -55,14 +55,14 @@ pub fn run(format: &str, output: Option<PathBuf>, aspect: Option<String>) -> Res
 
     let export_format = ExportFormat::from_str(format).ok_or_else(|| {
         anyhow::anyhow!(
-            "Unknown export format: {}. Supported: dot, json, estate-json",
+            "Unknown export format: {}. Supported: dot, json, estate-json, yaml, toml",
             format
         )
     })?;
 
     // Load the graph
-    let data_dir = get_data_dir()?;
-    let graph = EcosystemGraph::load(&data_dir)
+    let data_dir = crate::commands::data_dir()?;
+    let mut graph = EcosystemGraph::load(&data_dir)
         .with_context(|| format!("Failed to load graph from {}", data_dir.display()))?;
 
     if graph.is_empty() {
@@ -72,8 +72,10 @@ pub fn run(format: &str, output: Option<PathBuf>, aspect: Option<String>) -> Res
     // Apply aspect filter if specified
     if let Some(ref aspect_name) = aspect {
         info!("Filtering by aspect: {}", aspect_name);
-        // TODO: Implement aspect filtering
-        eprintln!("Note: Aspect filtering not yet implemented");
+        graph = graph.filter_by_aspect(aspect_name)?;
+        if graph.is_empty() {
+            eprintln!("Warning: No repos are annotated with aspect {aspect_name}.");
+        }
     }
 
     // Generate output
@@ -81,12 +83,8 @@ pub fn run(format: &str, output: Option<PathBuf>, aspect: Option<String>) -> Res
         ExportFormat::Dot => graph.to_dot(),
         ExportFormat::Json => graph.to_json()?,
         ExportFormat::EstateJson => graph.to_estate_export()?,
-        ExportFormat::Yaml => {
-            anyhow::bail!("YAML export not yet implemented");
-        }
-        ExportFormat::Toml => {
-            anyhow::bail!("TOML export not yet implemented");
-        }
+        ExportFormat::Yaml => graph.to_yaml()?,
+        ExportFormat::Toml => graph.to_toml()?,
     };
 
     // Write output
@@ -105,21 +103,4 @@ pub fn run(format: &str, output: Option<PathBuf>, aspect: Option<String>) -> Res
     }
 
     Ok(())
-}
-
-/// Get the data directory
-fn get_data_dir() -> Result<PathBuf> {
-    if let Ok(dir) = std::env::var("REPOSYSTEM_DATA_DIR") {
-        return Ok(PathBuf::from(dir));
-    }
-
-    let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join(".reposystem")
-        });
-
-    Ok(data_dir)
 }

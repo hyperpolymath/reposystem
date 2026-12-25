@@ -9,7 +9,7 @@ use crate::types::{
 use crate::verisimdb::VeriSimDbClient;
 use anyhow::{Context, Result};
 use petgraph::graph::{DiGraph, NodeIndex};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -415,6 +415,112 @@ impl EcosystemGraph {
                 .collect(),
             None => vec![],
         }
+    }
+
+    /// Resolve an aspect given by name, display name or ID to its ID.
+    ///
+    /// # Errors
+    /// Returns an error naming the valid aspects if there is no match.
+    pub fn resolve_aspect(&self, aspect: &str) -> Result<String> {
+        let wanted = aspect.to_lowercase();
+        let id = format!("aspect:{wanted}");
+        self.aspects
+            .aspects
+            .iter()
+            .find(|a| a.id == id || a.id == wanted || a.name.to_lowercase() == wanted)
+            .map(|a| a.id.clone())
+            .ok_or_else(|| {
+                let valid: Vec<_> = self
+                    .aspects
+                    .aspects
+                    .iter()
+                    .map(|a| a.id.trim_start_matches("aspect:"))
+                    .collect();
+                anyhow::anyhow!("Unknown aspect: {aspect}. Valid: {}", valid.join(", "))
+            })
+    }
+
+    /// The part of the graph annotated with one aspect.
+    ///
+    /// Keeps annotated repos, annotated edges with both their endpoints, and
+    /// every edge between two kept nodes. Groups, components, providers,
+    /// bindings and annotations are cut down to match, so the result never
+    /// refers to a repo it does not contain. Scenarios, change sets, plans and
+    /// the audit log describe the whole graph and are left out.
+    ///
+    /// # Errors
+    /// Returns an error if the aspect is unknown.
+    pub fn filter_by_aspect(&self, aspect: &str) -> Result<Self> {
+        let aspect_id = self.resolve_aspect(aspect)?;
+        let mut annotations = self.aspects.annotations.clone();
+        annotations.retain(|a| a.aspect_id == aspect_id);
+
+        let targets: HashSet<&str> = annotations.iter().map(|a| a.target.as_str()).collect();
+        let mut keep = targets.clone();
+        for edge in &self.store.edges {
+            if targets.contains(edge.id.as_str()) {
+                keep.insert(&edge.from);
+                keep.insert(&edge.to);
+            }
+        }
+
+        let mut store = self.store.clone();
+        store.repos.retain(|r| keep.contains(r.id.as_str()));
+        store.seams.retain(|s| keep.contains(s.id.as_str()));
+        store
+            .edges
+            .retain(|e| keep.contains(e.from.as_str()) && keep.contains(e.to.as_str()));
+        store
+            .components
+            .retain(|c| keep.contains(c.repo_id.as_str()));
+        for group in &mut store.groups {
+            group.members.retain(|m| keep.contains(m.as_str()));
+        }
+        store.groups.retain(|g| !g.members.is_empty());
+        store.scenarios.clear();
+        store.changesets.clear();
+
+        let mut slots = self.slots.clone();
+        slots.providers.retain(|p| {
+            p.repo_id
+                .as_deref()
+                .is_some_and(|repo_id| keep.contains(repo_id))
+        });
+        let provider_ids: HashSet<String> = slots.providers.iter().map(|p| p.id.clone()).collect();
+        slots.bindings.retain(|b| {
+            keep.contains(b.consumer_id.as_str()) && provider_ids.contains(&b.provider_id)
+        });
+        let slot_ids: HashSet<String> = slots.providers.iter().map(|p| p.slot_id.clone()).collect();
+        slots.slots.retain(|s| slot_ids.contains(&s.id));
+
+        let mut aspects = self.aspects.clone();
+        aspects.annotations = annotations;
+
+        let mut filtered = Self {
+            store,
+            aspects,
+            slots,
+            ..Self::new()
+        };
+        filtered.rebuild_graph();
+        Ok(filtered)
+    }
+
+    /// Export the graph store to YAML (same content as [`Self::to_json`]).
+    ///
+    /// # Errors
+    /// Returns an error if serialization fails.
+    pub fn to_yaml(&self) -> Result<String> {
+        serde_norway::to_string(&self.store).context("Failed to serialize graph to YAML")
+    }
+
+    /// Export the graph store to TOML (same content as [`Self::to_json`];
+    /// unset optional fields are omitted because TOML has no null).
+    ///
+    /// # Errors
+    /// Returns an error if serialization fails.
+    pub fn to_toml(&self) -> Result<String> {
+        toml::to_string_pretty(&self.store).context("Failed to serialize graph to TOML")
     }
 
     /// Export to DOT format for Graphviz

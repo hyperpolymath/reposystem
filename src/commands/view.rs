@@ -118,10 +118,13 @@ impl App {
 }
 
 /// Launch the interactive TUI viewer
-pub fn run() -> Result<()> {
+pub fn run(aspect: Option<&str>) -> Result<()> {
     let data_dir = get_data_dir()?;
-    let graph = EcosystemGraph::load(&data_dir)
+    let mut graph = EcosystemGraph::load(&data_dir)
         .with_context(|| format!("Failed to load graph from {}", data_dir.display()))?;
+    if let Some(aspect) = aspect {
+        graph = graph.filter_by_aspect(aspect)?;
+    }
 
     if graph.store.repos.is_empty() {
         println!("No repositories in graph. Run 'reposystem scan' first.");

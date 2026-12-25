@@ -4,10 +4,10 @@
 //! Reposystem CLI - Railway yard for your repository ecosystem
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 
 // Use the library modules
-use reposystem::commands;
+use reposystem::{commands, config};
 
 #[derive(Parser)]
 #[command(name = "reposystem")]
@@ -91,11 +91,15 @@ enum Commands {
     },
 
     /// Launch interactive TUI
-    View,
+    View {
+        /// Show only what is annotated with this aspect
+        #[arg(long)]
+        aspect: Option<String>,
+    },
 
     /// Export graph to various formats
     Export {
-        /// Output format (dot, json, yaml, toml)
+        /// Output format (dot, json, estate-json, yaml, toml)
         #[arg(short, long, default_value = "dot")]
         format: String,
 
@@ -328,7 +332,7 @@ enum Commands {
 
     /// Get or set configuration
     Config {
-        /// Configuration key
+        /// Configuration key: data_dir, log_level (or `list` to show all)
         key: String,
 
         /// Value to set (omit to get)
@@ -345,10 +349,29 @@ enum Commands {
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
+    // `config` may create the file named by --config; everything else needs it.
+    if let Some(path) = &cli.config {
+        if !path.exists() && !matches!(cli.command, Commands::Config { .. }) {
+            anyhow::bail!("Config file not found: {}", path.display());
+        }
+    }
+    let settings = config::load(&config::path(cli.config.as_deref()))?;
+
+    // Commands read the data directory from the environment. Resolve flag, then
+    // environment (both via clap), then config file into it, before any thread
+    // starts.
+    if let Some(dir) = cli.data_dir.as_ref().or(settings.data_dir.as_ref()) {
+        std::env::set_var("REPOSYSTEM_DATA_DIR", dir);
+    }
+
     // Initialize logging
     let log_level = match cli.verbose {
         0 if cli.quiet => tracing::Level::ERROR,
-        0 => tracing::Level::INFO,
+        0 => settings
+            .log_level
+            .as_deref()
+            .and_then(|level| level.parse().ok())
+            .unwrap_or(tracing::Level::INFO),
         1 => tracing::Level::DEBUG,
         _ => tracing::Level::TRACE,
     };
@@ -385,7 +408,7 @@ fn main() -> Result<()> {
             };
             commands::import::run(&source, args)
         }
-        Commands::View => commands::view::run(),
+        Commands::View { aspect } => commands::view::run(aspect.as_deref()),
         Commands::Export {
             format,
             output,
@@ -504,7 +527,9 @@ fn main() -> Result<()> {
             commands::apply::run(&action, name, args)
         }
         Commands::WeakLinks { aspect, severity } => commands::weak_links::run(aspect, severity),
-        Commands::Config { key, value } => commands::config::run(&key, value),
-        Commands::Completions { shell } => commands::completions::run(shell),
+        Commands::Config { key, value } => {
+            commands::config::run(cli.config.as_deref(), &key, value)
+        }
+        Commands::Completions { shell } => commands::completions::run(shell, Cli::command()),
     }
 }

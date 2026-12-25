@@ -2,14 +2,52 @@
 // SPDX-FileCopyrightText: 2025 Jonathan D.A. Jewell
 //! Scenario management commands - create, compare, and switch between scenarios
 
+use super::aspect::{build_annotation, resolve_target, AspectArgs};
+use super::edge::{build_edge, resolve_repo_id, EdgeSpec};
 use crate::graph::EcosystemGraph;
-use crate::types::{ChangeSet, Scenario};
+use crate::types::{ChangeOp, ChangeSet, Scenario};
 use anyhow::{Context, Result};
 use chrono::Utc;
 use std::path::PathBuf;
 
+/// The operation that `add-op` and `remove-op` work on
+#[derive(Default)]
+pub struct OpArgs {
+    /// Operation type: add-edge, remove-edge, set-group, add-annotation or
+    /// remove-annotation
+    pub op: Option<String>,
+    /// Source repository of an edge
+    pub from: Option<String>,
+    /// Target repository of an edge
+    pub to: Option<String>,
+    /// Relation type of a new edge
+    pub rel: Option<String>,
+    /// Channel of a new edge
+    pub channel: Option<String>,
+    /// Label of a new edge
+    pub label: Option<String>,
+    /// Edge ID to remove, instead of `from` and `to`
+    pub edge: Option<String>,
+    /// Group name or ID for set-group
+    pub group: Option<String>,
+    /// Members for set-group
+    pub repos: Vec<String>,
+    /// Repo or edge that an annotation is on
+    pub target: Option<String>,
+    /// Aspect of an annotation
+    pub aspect: Option<String>,
+    /// Weight of a new annotation (0-3)
+    pub weight: Option<u8>,
+    /// Polarity of a new annotation
+    pub polarity: Option<String>,
+    /// Reason for a new annotation
+    pub reason: Option<String>,
+    /// Number of the operation to remove, as `show` prints it
+    pub index: Option<usize>,
+}
+
 /// Run scenario command
-pub fn run(action: &str, name: Option<String>, base: Option<String>) -> Result<()> {
+pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArgs) -> Result<()> {
     let data_dir = get_data_dir()?;
     let mut graph = EcosystemGraph::load(&data_dir)
         .with_context(|| format!("Failed to load graph from {}", data_dir.display()))?;
@@ -159,27 +197,8 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>) -> Result<(
 
             if let Some(cs) = changeset {
                 println!("  operations ({}):", cs.ops.len());
-                for op in &cs.ops {
-                    match op {
-                        crate::types::ChangeOp::AddEdge { edge } => {
-                            println!("    + edge: {} -> {}", edge.from, edge.to);
-                        }
-                        crate::types::ChangeOp::RemoveEdge { edge_id } => {
-                            println!("    - edge: {}", edge_id);
-                        }
-                        crate::types::ChangeOp::AddAnnotation { annotation } => {
-                            println!(
-                                "    + annotation: {} on {}",
-                                annotation.aspect_id, annotation.target
-                            );
-                        }
-                        crate::types::ChangeOp::RemoveAnnotation { annotation_id } => {
-                            println!("    - annotation: {}", annotation_id);
-                        }
-                        crate::types::ChangeOp::SetGroupMembership { group_id, members } => {
-                            println!("    ~ group {}: {} members", group_id, members.len());
-                        }
-                    }
+                for (i, op) in cs.ops.iter().enumerate() {
+                    println!("    {}. {}", i + 1, op.description());
                 }
             }
         }
@@ -198,6 +217,18 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>) -> Result<(
                 .scenarios
                 .iter()
                 .find(|s| s.id == scenario_a_id || s.name == name);
+
+            if scenario_a.is_none() {
+                anyhow::bail!("Scenario not found: {}", name);
+            }
+            if scenario_b_id != "baseline"
+                && !graph.store.scenarios.iter().any(|s| s.id == scenario_b_id)
+            {
+                anyhow::bail!(
+                    "Scenario not found: {}",
+                    scenario_b_id.replace("scenario:", "")
+                );
+            }
 
             let changeset_a = scenario_a.and_then(|s| {
                 graph
@@ -239,20 +270,178 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>) -> Result<(
             if ops_a == 0 && ops_b == 0 {
                 println!("Both scenarios have no operations (same as baseline).");
             } else {
-                println!("Operations in A but not in baseline: {}", ops_a);
-                println!("Operations in B but not in baseline: {}", ops_b);
+                for (side, changeset) in [("A", changeset_a), ("B", changeset_b)] {
+                    let ops = changeset.map(|c| c.ops.as_slice()).unwrap_or_default();
+                    println!("Operations in {} but not in baseline: {}", side, ops.len());
+                    for op in ops {
+                        println!("  {}", op.description());
+                    }
+                }
             }
+        }
+
+        "add-op" => {
+            let name = name.ok_or_else(|| anyhow::anyhow!("Scenario name is required"))?;
+            let id = graph.find_scenario(&name)?.id.clone();
+            // Resolve names against the graph as this scenario already leaves it.
+            let op = build_op(&graph.with_scenario(&id)?, &args)?;
+            let line = op.description();
+
+            changeset_mut(&mut graph, &id).ops.push(op);
+            graph.save(&data_dir)?;
+            println!("Added to {}: {}", id, line);
+        }
+
+        "remove-op" => {
+            let name = name.ok_or_else(|| anyhow::anyhow!("Scenario name is required"))?;
+            let id = graph.find_scenario(&name)?.id.clone();
+            let index = args
+                .index
+                .ok_or_else(|| anyhow::anyhow!("--index is required (see scenario show)"))?;
+
+            let ops = &mut changeset_mut(&mut graph, &id).ops;
+            if index == 0 || index > ops.len() {
+                anyhow::bail!("No operation {} in {} ({} ops)", index, id, ops.len());
+            }
+            let op = ops.remove(index - 1);
+            graph.save(&data_dir)?;
+            println!("Removed from {}: {}", id, op.description());
         }
 
         other => {
             anyhow::bail!(
-                "Unknown action: {}. Valid: create, delete, list, show, compare",
+                "Unknown action: {}. Valid: create, delete, list, show, compare, add-op, remove-op",
                 other
             );
         }
     }
 
     Ok(())
+}
+
+/// Build the operation described by `args`
+fn build_op(graph: &EcosystemGraph, args: &OpArgs) -> Result<ChangeOp> {
+    let endpoints = || match (args.from.as_deref(), args.to.as_deref()) {
+        (Some(from), Some(to)) => Ok((from, to)),
+        _ => anyhow::bail!("--from and --to are required"),
+    };
+    let annotated = || match (args.target.as_deref(), args.aspect.as_deref()) {
+        (Some(target), Some(aspect)) => Ok((target, aspect)),
+        _ => anyhow::bail!("--target and --aspect are required"),
+    };
+    match args.op.as_deref() {
+        Some("add-edge") => {
+            let (from, to) = endpoints()?;
+            let edge = build_edge(
+                graph,
+                EdgeSpec {
+                    from,
+                    to,
+                    rel: args.rel.as_deref(),
+                    channel: args.channel.as_deref(),
+                    label: args.label.as_deref(),
+                    evidence: None,
+                },
+            )?;
+            if graph.edges().iter().any(|e| e.id == edge.id) {
+                anyhow::bail!("Edge already exists: {}", edge.id);
+            }
+            Ok(ChangeOp::AddEdge { edge })
+        }
+        Some("remove-edge") => {
+            if let Some(id) = &args.edge {
+                if !graph.edges().iter().any(|e| e.id == *id) {
+                    anyhow::bail!("Edge not found: {}", id);
+                }
+                return Ok(ChangeOp::RemoveEdge {
+                    edge_id: id.clone(),
+                });
+            }
+            let (from, to) = endpoints()?;
+            let (from, to) = (resolve_repo_id(graph, from)?, resolve_repo_id(graph, to)?);
+            let ids: Vec<_> = graph
+                .edges()
+                .iter()
+                .filter(|e| e.from == from && e.to == to)
+                .map(|e| e.id.clone())
+                .collect();
+            match ids.as_slice() {
+                [] => anyhow::bail!("No edge from {} to {}", from, to),
+                [id] => Ok(ChangeOp::RemoveEdge {
+                    edge_id: id.clone(),
+                }),
+                _ => anyhow::bail!("Several edges match; choose one with --edge: {:?}", ids),
+            }
+        }
+        Some("set-group") => {
+            let group = args
+                .group
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("--group is required"))?;
+            let group_id = graph
+                .groups()
+                .iter()
+                .find(|g| g.id == group || g.name == group)
+                .map(|g| g.id.clone())
+                .ok_or_else(|| anyhow::anyhow!("Group not found: {}", group))?;
+            let members = args
+                .repos
+                .iter()
+                .map(|r| resolve_repo_id(graph, r))
+                .collect::<Result<_>>()?;
+            Ok(ChangeOp::SetGroupMembership { group_id, members })
+        }
+        Some("add-annotation") => {
+            let (target, aspect) = annotated()?;
+            let annotation = build_annotation(
+                graph,
+                target,
+                aspect,
+                AspectArgs {
+                    weight: args.weight,
+                    polarity: args.polarity.clone(),
+                    reason: args.reason.clone(),
+                    evidence: None,
+                },
+            )?;
+            Ok(ChangeOp::AddAnnotation { annotation })
+        }
+        Some("remove-annotation") => {
+            let (target, aspect) = annotated()?;
+            let (target, aspect_id) = (resolve_target(graph, target)?, graph.resolve_aspect(aspect)?);
+            let annotations = graph.aspects.annotations.iter();
+            let found = annotations
+                .filter(|a| a.target == target && a.aspect_id == aspect_id)
+                .map(|a| a.id.clone())
+                .next();
+            Ok(ChangeOp::RemoveAnnotation {
+                annotation_id: found
+                    .ok_or_else(|| anyhow::anyhow!("No {} annotation on {}", aspect, target))?,
+            })
+        }
+        Some(other) => anyhow::bail!(
+            "Unknown operation: {}. Valid: add-edge, remove-edge, set-group, add-annotation, remove-annotation",
+            other
+        ),
+        None => anyhow::bail!("--op is required: add-edge, remove-edge, set-group, add-annotation or remove-annotation"),
+    }
+}
+
+/// The changeset of a scenario, created if missing
+fn changeset_mut<'a>(graph: &'a mut EcosystemGraph, scenario_id: &str) -> &'a mut ChangeSet {
+    let changesets = &mut graph.store.changesets;
+    let i = changesets
+        .iter()
+        .position(|c| c.scenario_id == scenario_id)
+        .unwrap_or_else(|| {
+            changesets.push(ChangeSet {
+                kind: "ChangeSet".into(),
+                scenario_id: scenario_id.into(),
+                ops: vec![],
+            });
+            changesets.len() - 1
+        });
+    &mut changesets[i]
 }
 
 /// Convert a name to a slug for IDs

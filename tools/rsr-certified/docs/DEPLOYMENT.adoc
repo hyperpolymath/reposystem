@@ -105,12 +105,14 @@ GITLAB_WEBHOOK_SECRET=your-webhook-secret
 . *Configure Webhooks*
 * Repository settings > Webhooks
 * URL: `+https://your-domain.com/webhook/bitbucket+`
+* Secret: the value you set below
 * Triggers: Push, Pull Request
 . *Set Environment Variables*
 +
 [source,bash]
 ----
 BITBUCKET_TOKEN=your-app-password
+BITBUCKET_WEBHOOK_SECRET=your-webhook-secret
 ----
 
 === Environment Variables
@@ -138,7 +140,16 @@ GitHub
 |`+GITLAB_WEBHOOK_SECRET+` |Webhook secret |For GitLab
 
 |`+BITBUCKET_TOKEN+` |Bitbucket app password |For Bitbucket
+
+|`+BITBUCKET_WEBHOOK_SECRET+` |Webhook signature secret |For Bitbucket
+
+|`+GITEA_WEBHOOK_SECRET+` or `+FORGEJO_WEBHOOK_SECRET+` |Webhook
+signature secret |For Gitea or Forgejo
 |===
+
+The server refuses every webhook for a platform whose webhook secret is
+not set. It acknowledges a repeated webhook body as `+duplicate+` without
+processing it again; this record is kept in memory and is lost on restart.
 
 === Production Deployment
 
@@ -149,6 +160,8 @@ GitHub
 # Create secrets
 kubectl create secret generic rsr-secrets \
   --from-literal=github-webhook-secret=YOUR_SECRET \
+  --from-literal=gitlab-webhook-secret=YOUR_SECRET \
+  --from-literal=bitbucket-webhook-secret=YOUR_SECRET \
   --from-file=github-private-key=./private-key.pem
 
 # Apply manifests

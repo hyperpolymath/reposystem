@@ -403,7 +403,10 @@ dot -Tsvg ecosystem.dot -o ecosystem.svg
 |`reposystem scenario compare A --base B`
 |Compare scenarios
 
-|`reposystem export --format FMT [--aspect NAME]`
+|`reposystem scenario add-op NAME --op OP ...`
+|Add a change to a scenario: `add-edge` or `remove-edge` (`--from`, `--to`), `set-group` (`--group`, `--repos`), or `add-annotation` or `remove-annotation` (`--target`, `--aspect`). `remove-op NAME --index N` undoes one
+
+|`reposystem export --format FMT [--aspect NAME] [--scenario NAME]`
 |Export (dot, json, estate-json, yaml, toml); pipe `dot` through Graphviz for SVG
 
 |`reposystem config KEY [VALUE]`

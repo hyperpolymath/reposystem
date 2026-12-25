@@ -2,13 +2,15 @@
 // Copyright (c) Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
 //! HTTP route handlers
 
+use super::webhook::WebhookState;
 use axum::{
-    extract::{Path, Query},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
 use serde::Deserialize;
+use std::sync::Arc;
 
 /// Health check endpoint
 pub async fn health() -> impl IntoResponse {
@@ -64,23 +66,24 @@ pub async fn get_repo_status(
     Path(RepoPath { owner, repo }): Path<RepoPath>,
     Query(query): Query<StatusQuery>,
 ) -> impl IntoResponse {
-    // TODO: Implement actual status lookup from database/cache
-    let _platform = query.platform.unwrap_or_else(|| "github".to_string());
-    let _branch = query.branch;
+    let _ = query.branch;
+    not_checked(query.platform.as_deref(), &owner, &repo)
+}
 
-    Json(serde_json::json!({
-        "owner": owner,
-        "repo": repo,
-        "tier": "silver",
-        "tier_code": "RSR-Ag",
-        "score": 0.75,
-        "last_checked": "2024-01-01T00:00:00Z",
-        "checks": {
-            "passed": 9,
-            "failed": 3,
-            "total": 12
-        }
-    }))
+/// The answer for a repository without a stored result.
+///
+/// TODO: look results up once webhook events are processed and stored. Until
+/// then no repository has one, and none may be shown as certified.
+fn not_checked(platform: Option<&str>, owner: &str, repo: &str) -> impl IntoResponse {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({
+            "platform": platform.unwrap_or("github"),
+            "owner": owner,
+            "repo": repo,
+            "error": "No compliance result for this repository"
+        })),
+    )
 }
 
 #[derive(Deserialize)]
@@ -95,9 +98,8 @@ pub async fn get_badge(
 ) -> Response {
     let _style = query.style.unwrap_or_else(|| "flat".to_string());
 
-    // TODO: Look up actual tier from database
-    let tier = crate::CertificationTier::Silver;
-    let svg = generate_badge_svg(&tier);
+    // No results are stored yet; see `not_checked`.
+    let svg = generate_badge_svg("#9f9f9f", "unknown");
 
     (
         StatusCode::OK,
@@ -110,12 +112,11 @@ pub async fn get_badge(
         .into_response()
 }
 
-fn generate_badge_svg(tier: &crate::CertificationTier) -> String {
-    let color = tier.color();
-    let label = tier.code();
-
+fn generate_badge_svg(color: &str, label: &str) -> String {
+    // The namespace is an identifier, not a link: it must be exactly this URI,
+    // or browsers do not draw the image.
     format!(
-        r##"<svg xmlns="https://www.w3.org/2000/svg" width="120" height="20">
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="20">
 <linearGradient id="b" x2="0" y2="100%">
 <stop offset="0" stop-color="#bbb" stop-opacity=".1"/>
 <stop offset="1" stop-opacity=".1"/>
@@ -143,54 +144,12 @@ fn generate_badge_svg(tier: &crate::CertificationTier) -> String {
 pub async fn get_report(
     Path(RepoPath { owner, repo }): Path<RepoPath>,
 ) -> impl IntoResponse {
-    // TODO: Implement actual report generation
-    Json(serde_json::json!({
-        "owner": owner,
-        "repo": repo,
-        "generated_at": "2024-01-01T00:00:00Z",
-        "tier": "silver",
-        "tier_code": "RSR-Ag",
-        "score": 0.75,
-        "checks": [
-            {
-                "id": "bronze.license",
-                "name": "License File",
-                "tier": "bronze",
-                "passed": true,
-                "message": "Found valid license file: LICENSE"
-            },
-            {
-                "id": "bronze.readme",
-                "name": "README File",
-                "tier": "bronze",
-                "passed": true,
-                "message": "Found README: README.md"
-            },
-            {
-                "id": "silver.contributing",
-                "name": "Contributing Guide",
-                "tier": "silver",
-                "passed": true,
-                "message": "Found contributing guide: CONTRIBUTING.md"
-            },
-            {
-                "id": "gold.documentation",
-                "name": "Comprehensive Documentation",
-                "tier": "gold",
-                "passed": false,
-                "message": "No comprehensive documentation found"
-            }
-        ],
-        "recommendations": [
-            "Add a docs/ directory with API documentation",
-            "Configure test coverage reporting",
-            "Add Dependabot or Renovate for dependency updates"
-        ]
-    }))
+    not_checked(None, &owner, &repo)
 }
 
 /// Handle incoming webhooks from git platforms
 pub async fn handle_webhook(
+    State(state): State<Arc<WebhookState>>,
     Path(platform): Path<String>,
     headers: HeaderMap,
     body: axum::body::Bytes,
@@ -208,8 +167,14 @@ pub async fn handle_webhook(
         .collect();
 
     // Get the appropriate adapter
-    let config = crate::adapters::AdapterConfig::new();
-    let adapter = match crate::adapters::AdapterFactory::create(&platform, config) {
+    let platform = platform.to_lowercase();
+    let Some(config) = state.config(&platform) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Platform not enabled" })),
+        );
+    };
+    let adapter = match crate::adapters::AdapterFactory::create(&platform, config.clone()) {
         Ok(a) => a,
         Err(e) => {
             tracing::error!("Failed to create adapter: {}", e);
@@ -235,6 +200,16 @@ pub async fn handle_webhook(
     // Parse the webhook
     match adapter.parse_webhook(&body, &headers_map) {
         Ok(event) => {
+            // Acknowledge a repeat, so the sender stops retrying, but do not
+            // process it again.
+            if !state.first_time(&platform, &body) {
+                tracing::warn!("Ignoring repeated {} webhook", platform);
+                return (
+                    StatusCode::OK,
+                    Json(serde_json::json!({ "status": "duplicate" })),
+                );
+            }
+
             tracing::info!(
                 "Parsed {} event for {}/{}",
                 platform,

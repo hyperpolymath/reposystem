@@ -4,14 +4,11 @@
 //!
 //! Supports both GitHub.com and GitHub Enterprise Server.
 
-use super::{AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
+use super::payload::unsupported;
+use super::{signature, AdapterConfig, Headers, PlatformAdapter, RepoMetadata};
 use crate::events::*;
 use crate::{ComplianceStatus, RepoRef, Result, RsrError};
 use async_trait::async_trait;
-use hmac::{Hmac, KeyInit, Mac};
-use sha2::Sha256;
-
-type HmacSha256 = Hmac<Sha256>;
 
 const DEFAULT_API_URL: &str = "https://api.github.com";
 
@@ -44,49 +41,15 @@ impl PlatformAdapter for GitHubAdapter {
     }
 
     fn verify_webhook(&self, payload: &[u8], headers: &Headers) -> Result<bool> {
-        let Some(ref secret) = self.config.webhook_secret else {
-            // No secret configured - skip verification (not recommended for production)
-            tracing::warn!("Webhook secret not configured - skipping signature verification");
-            return Ok(true);
-        };
-
-        let Some(signature) = headers.get("x-hub-signature-256") else {
-            return Err(RsrError::WebhookVerification);
-        };
-
-        // GitHub signature format: sha256=<hex>
-        let expected_prefix = "sha256=";
-        if !signature.starts_with(expected_prefix) {
-            return Err(RsrError::WebhookVerification);
-        }
-        let signature_hex = &signature[expected_prefix.len()..];
-
-        let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
-            .map_err(|_| RsrError::WebhookVerification)?;
-        mac.update(payload);
-        let result = mac.finalize();
-        let computed = hex::encode(result.into_bytes());
-
-        // Constant-time comparison
-        Ok(constant_time_eq(signature_hex.as_bytes(), computed.as_bytes()))
+        let secret = signature::secret(&self.config)?;
+        let value = signature::header(headers, "x-hub-signature-256")?;
+        signature::verify_prefixed(secret, payload, value)
     }
 
     fn parse_webhook(&self, payload: &[u8], headers: &Headers) -> Result<RepoEvent> {
         let event_type = Self::get_event_type(headers)
             .ok_or_else(|| RsrError::Platform("Missing X-GitHub-Event header".to_string()))?;
-
-        let json: serde_json::Value = serde_json::from_slice(payload)?;
-
-        match event_type {
-            "push" => parse_push_event(&json),
-            "pull_request" => parse_pull_request_event(&json),
-            "issues" => parse_issue_event(&json),
-            "release" => parse_release_event(&json),
-            "security_advisory" | "dependabot_alert" => parse_security_event(&json),
-            "workflow_run" => parse_workflow_event(&json),
-            "issue_comment" | "pull_request_review_comment" => parse_comment_event(&json, event_type),
-            _ => Err(RsrError::Platform(format!("Unsupported event type: {}", event_type))),
-        }
+        parse_event(event_type, payload)
     }
 
     async fn post_status(&self, repo: &RepoRef, commit_sha: &str, status: &ComplianceStatus) -> Result<()> {
@@ -251,14 +214,24 @@ impl PlatformAdapter for GitHubAdapter {
 }
 
 // Helper function for constant-time comparison
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b.iter()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 // Event parsing helpers
+
+/// Parse a GitHub event. Gitea and Forgejo send nearly the same payloads; the
+/// parsers below also accept the few names that differ.
+pub(super) fn parse_event(event_type: &str, payload: &[u8]) -> Result<RepoEvent> {
+    let json: serde_json::Value = serde_json::from_slice(payload)?;
+
+    match event_type {
+        "push" => parse_push_event(&json),
+        "pull_request" => parse_pull_request_event(&json),
+        "issues" => parse_issue_event(&json),
+        "release" => parse_release_event(&json),
+        "security_advisory" | "dependabot_alert" => parse_security_event(&json),
+        "workflow_run" => parse_workflow_event(&json),
+        "issue_comment" | "pull_request_review_comment" => parse_comment_event(&json, event_type),
+        _ => unsupported(event_type),
+    }
+}
 
 fn parse_push_event(json: &serde_json::Value) -> Result<RepoEvent> {
     let commits: Vec<Commit> = json["commits"]
@@ -283,6 +256,13 @@ fn parse_push_event(json: &serde_json::Value) -> Result<RepoEvent> {
         })
         .unwrap_or_default();
 
+    // GitHub names the pusher in "name", Gitea in "login".
+    let pusher = json["pusher"]["name"]
+        .as_str()
+        .or_else(|| json["pusher"]["login"].as_str())
+        .unwrap_or_default()
+        .to_string();
+
     Ok(RepoEvent::Push(PushEvent {
         repo_owner: json["repository"]["owner"]["login"].as_str().unwrap_or_default().to_string(),
         repo_name: json["repository"]["name"].as_str().unwrap_or_default().to_string(),
@@ -291,8 +271,8 @@ fn parse_push_event(json: &serde_json::Value) -> Result<RepoEvent> {
         after: json["after"].as_str().unwrap_or_default().to_string(),
         commits,
         pusher: User {
-            id: json["pusher"]["name"].as_str().unwrap_or_default().to_string(),
-            username: json["pusher"]["name"].as_str().unwrap_or_default().to_string(),
+            id: pusher.clone(),
+            username: pusher,
             email: json["pusher"]["email"].as_str().map(String::from),
             avatar_url: None,
         },
@@ -311,7 +291,7 @@ fn parse_pull_request_event(json: &serde_json::Value) -> Result<RepoEvent> {
         }
         "reopened" => PullRequestAction::Reopened,
         "edited" => PullRequestAction::Edited,
-        "synchronize" => PullRequestAction::Synchronize,
+        "synchronize" | "synchronized" => PullRequestAction::Synchronize,
         "review_requested" => PullRequestAction::ReviewRequested,
         "review_request_removed" => PullRequestAction::ReviewRequestRemoved,
         "labeled" => PullRequestAction::Labeled,
@@ -381,7 +361,7 @@ fn parse_release_event(json: &serde_json::Value) -> Result<RepoEvent> {
     let action = match json["action"].as_str().unwrap_or_default() {
         "published" => ReleaseAction::Published,
         "created" => ReleaseAction::Created,
-        "edited" => ReleaseAction::Edited,
+        "edited" | "updated" => ReleaseAction::Edited,
         "deleted" => ReleaseAction::Deleted,
         "prereleased" => ReleaseAction::Prereleased,
         "released" => ReleaseAction::Released,

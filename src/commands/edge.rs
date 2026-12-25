@@ -27,71 +27,18 @@ pub fn run(
             let from = from.ok_or_else(|| anyhow::anyhow!("--from is required"))?;
             let to = to.ok_or_else(|| anyhow::anyhow!("--to is required"))?;
 
-            // Parse relationship type
-            let rel_type = match rel.as_deref().unwrap_or("uses") {
-                "uses" => RelationType::Uses,
-                "provides" => RelationType::Provides,
-                "extends" => RelationType::Extends,
-                "mirrors" => RelationType::Mirrors,
-                "replaces" => RelationType::Replaces,
-                other => anyhow::bail!(
-                    "Unknown relation type: {}. Valid: uses, provides, extends, mirrors, replaces",
-                    other
-                ),
-            };
-
-            // Parse channel type
-            let chan = match channel.as_deref().unwrap_or("unknown") {
-                "api" => Channel::Api,
-                "artifact" => Channel::Artifact,
-                "config" => Channel::Config,
-                "runtime" => Channel::Runtime,
-                "human" => Channel::Human,
-                "unknown" => Channel::Unknown,
-                other => anyhow::bail!(
-                    "Unknown channel: {}. Valid: api, artifact, config, runtime, human, unknown",
-                    other
-                ),
-            };
-
-            // Resolve repo IDs (allow short names)
-            let from_id = resolve_repo_id(&graph, &from)?;
-            let to_id = resolve_repo_id(&graph, &to)?;
-
-            // Generate edge ID
-            let edge_id = Edge::generate_id(&from_id, &to_id, rel_type, chan, label.as_deref());
-
-            // Build evidence if provided
-            let evidence_vec = if let Some(ev) = evidence {
-                vec![Evidence {
-                    evidence_type: "manual".into(),
-                    reference: ev,
-                    excerpt: None,
-                    confidence: 1.0,
-                }]
-            } else {
-                vec![Evidence {
-                    evidence_type: "manual".into(),
-                    reference: "user-created".into(),
-                    excerpt: None,
-                    confidence: 1.0,
-                }]
-            };
-
-            let edge = Edge {
-                kind: "Edge".into(),
-                id: edge_id.clone(),
-                from: from_id.clone(),
-                to: to_id.clone(),
-                rel: rel_type,
-                channel: chan,
-                label: label.clone(),
-                evidence: evidence_vec,
-                meta: EdgeMeta {
-                    created_by: "manual".into(),
-                    created_at: Utc::now(),
+            let edge = build_edge(
+                &graph,
+                EdgeSpec {
+                    from: &from,
+                    to: &to,
+                    rel: rel.as_deref(),
+                    channel: channel.as_deref(),
+                    label: label.as_deref(),
+                    evidence: evidence.as_deref(),
                 },
-            };
+            )?;
+            let (edge_id, from_id, to_id) = (edge.id.clone(), edge.from.clone(), edge.to.clone());
 
             graph.add_edge(edge)?;
             graph.save(&data_dir)?;
@@ -158,8 +105,68 @@ pub fn run(
     Ok(())
 }
 
+/// What an edge should look like, as given on the command line.
+#[derive(Clone, Copy)]
+pub(crate) struct EdgeSpec<'a> {
+    pub from: &'a str,
+    pub to: &'a str,
+    pub rel: Option<&'a str>,
+    pub channel: Option<&'a str>,
+    pub label: Option<&'a str>,
+    pub evidence: Option<&'a str>,
+}
+
+/// Build an edge between two known repos, without adding it to the graph.
+pub(crate) fn build_edge(graph: &EcosystemGraph, spec: EdgeSpec) -> Result<Edge> {
+    let rel = match spec.rel.unwrap_or("uses") {
+        "uses" => RelationType::Uses,
+        "provides" => RelationType::Provides,
+        "extends" => RelationType::Extends,
+        "mirrors" => RelationType::Mirrors,
+        "replaces" => RelationType::Replaces,
+        other => anyhow::bail!(
+            "Unknown relation type: {}. Valid: uses, provides, extends, mirrors, replaces",
+            other
+        ),
+    };
+    let channel = match spec.channel.unwrap_or("unknown") {
+        "api" => Channel::Api,
+        "artifact" => Channel::Artifact,
+        "config" => Channel::Config,
+        "runtime" => Channel::Runtime,
+        "human" => Channel::Human,
+        "unknown" => Channel::Unknown,
+        other => anyhow::bail!(
+            "Unknown channel: {}. Valid: api, artifact, config, runtime, human, unknown",
+            other
+        ),
+    };
+
+    let from = resolve_repo_id(graph, spec.from)?;
+    let to = resolve_repo_id(graph, spec.to)?;
+    Ok(Edge {
+        kind: "Edge".into(),
+        id: Edge::generate_id(&from, &to, rel, channel, spec.label),
+        from,
+        to,
+        rel,
+        channel,
+        label: spec.label.map(String::from),
+        evidence: vec![Evidence {
+            evidence_type: "manual".into(),
+            reference: spec.evidence.unwrap_or("user-created").into(),
+            excerpt: None,
+            confidence: 1.0,
+        }],
+        meta: EdgeMeta {
+            created_by: "manual".into(),
+            created_at: Utc::now(),
+        },
+    })
+}
+
 /// Resolve a repo name or ID to a full ID
-fn resolve_repo_id(graph: &EcosystemGraph, name_or_id: &str) -> Result<String> {
+pub(crate) fn resolve_repo_id(graph: &EcosystemGraph, name_or_id: &str) -> Result<String> {
     // If it looks like a full ID, use it directly
     if name_or_id.starts_with("repo:") {
         if graph.get_repo(name_or_id).is_some() {

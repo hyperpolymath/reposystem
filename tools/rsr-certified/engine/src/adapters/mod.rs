@@ -9,6 +9,10 @@ pub mod github;
 pub mod gitlab;
 pub mod bitbucket;
 pub mod gitea;
+#[cfg(test)]
+mod parsing_tests;
+mod payload;
+mod signature;
 
 use crate::events::RepoEvent;
 use crate::{ComplianceStatus, RepoRef, Result, RsrError};
@@ -101,6 +105,25 @@ pub struct AdapterConfig {
 impl AdapterConfig {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Read a platform's settings from the environment, e.g. `GITHUB_TOKEN`,
+    /// `GITHUB_WEBHOOK_SECRET`, `GITHUB_APP_ID` and `GITHUB_PRIVATE_KEY`.
+    /// Empty variables count as unset.
+    pub fn from_env(platform: &str) -> Self {
+        let prefix = platform.to_uppercase();
+        let var = |name: &str| {
+            std::env::var(format!("{prefix}_{name}"))
+                .ok()
+                .filter(|value| !value.is_empty())
+        };
+        Self {
+            api_url: None,
+            api_token: var("TOKEN"),
+            webhook_secret: var("WEBHOOK_SECRET"),
+            app_id: var("APP_ID"),
+            private_key: var("PRIVATE_KEY"),
+        }
     }
 
     pub fn with_api_token(mut self, token: impl Into<String>) -> Self {

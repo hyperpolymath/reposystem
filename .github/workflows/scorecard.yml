@@ -23,4 +23,3 @@ jobs:
       security-events: write
       id-token: write
     uses: metadatastician/standards/.github/workflows/scorecard-reusable.yml@bd0df9ead7faf0cdfe0e13e7966d91e28d0101d4
-    secrets: inherit

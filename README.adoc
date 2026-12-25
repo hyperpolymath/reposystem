@@ -360,10 +360,10 @@ reposystem scan ~/repos
 reposystem view
 
 # 3. Create a group
-reposystem group create "docs-stack" --members my-ssg,my-newsroom,my-deploy
+reposystem group create docs-stack my-ssg my-newsroom my-deploy
 
 # 4. Tag for security review
-reposystem tag add my-newsroom --aspect security --weight 2 --reason "External API access"
+reposystem aspect tag --target my-newsroom --aspect security --weight 2 --reason "External API access"
 
 # 5. View security aspect
 reposystem view --aspect security
@@ -382,32 +382,35 @@ dot -Tsvg ecosystem.dot -o ecosystem.svg
 |`reposystem scan PATH`
 |Import repos from local folder
 
-|`reposystem list`
-|List all repos, groups, edges
-
 |`reposystem view`
 |Interactive graph view
 
 |`reposystem view --aspect NAME`
 |View filtered by aspect
 
-|`reposystem group create NAME`
+|`reposystem group create NAME [REPO...]`
 |Create logical group
 
-|`reposystem edge add FROM TO`
+|`reposystem edge add --from A --to B`
 |Create edge between repos
 
-|`reposystem tag add TARGET`
+|`reposystem aspect tag --target REPO --aspect NAME`
 |Add aspect tag
 
 |`reposystem scenario create NAME`
 |Create new scenario
 
-|`reposystem scenario diff A B`
+|`reposystem scenario compare A --base B`
 |Compare scenarios
 
-|`reposystem export --format FMT`
-|Export (dot, json, svg)
+|`reposystem export --format FMT [--aspect NAME]`
+|Export (dot, json, estate-json, yaml, toml); pipe `dot` through Graphviz for SVG
+
+|`reposystem config KEY [VALUE]`
+|Get or set `data_dir` or `log_level`; `config list` shows both
+
+|`reposystem completions SHELL`
+|Print a completion script (bash, zsh, fish, powershell, elvish)
 |===
 
 == Technology Stack

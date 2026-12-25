@@ -17,13 +17,8 @@ default:
 # ============================================================================
 
 # Build everything
-build: build-rescript build-rust
+build: build-rust
     @echo "✓ Build complete"
-
-# Build ReScript core
-build-rescript:
-    @echo "Building ReScript..."
-    cd src && deno task build
 
 # Build Rust CLI
 build-rust:
@@ -33,7 +28,6 @@ build-rust:
 # Build for development (debug mode)
 build-dev:
     @echo "Building for development..."
-    cd src && deno task build:dev
     cargo build
 
 # Clean build artifacts
@@ -49,13 +43,8 @@ clean:
 # ============================================================================
 
 # Run all tests
-test: test-rescript test-rust test-integration
+test: test-rust test-integration
     @echo "✓ All tests passed"
-
-# Test ReScript code
-test-rescript:
-    @echo "Testing ReScript..."
-    cd src && deno test
 
 # Test Rust code
 test-rust:
@@ -65,7 +54,8 @@ test-rust:
 # Integration tests
 test-integration:
     @echo "Running integration tests..."
-    ./tests/integration/run.sh
+    cargo test --test cli_integration --test cli_stubs_test --test e2e_test
+    bash tests/ada_smoke_test.sh
 
 # Test with coverage
 test-coverage:
@@ -88,20 +78,17 @@ check: fmt-check lint
 # Format all code
 fmt:
     @echo "Formatting..."
-    deno fmt src/
     cargo fmt
     @echo "✓ Formatting complete"
 
 # Check formatting without changing
 fmt-check:
     @echo "Checking format..."
-    deno fmt --check src/
     cargo fmt --check
 
 # Run linters
 lint:
     @echo "Linting..."
-    deno lint src/
     cargo clippy -- -D warnings
 
 # Fix linting issues
@@ -185,10 +172,6 @@ watch:
 # Run the CLI in development mode
 run *args:
     cargo run -- {{args}}
-
-# Open REPL for ReScript
-repl:
-    cd src && deno repl
 
 # ============================================================================
 # GRAPH RECIPES (reposystem-specific)

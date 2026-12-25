@@ -429,34 +429,35 @@ impl EcosystemGraph {
             .ok_or_else(|| anyhow::anyhow!("Scenario not found: {name_or_id}"))
     }
 
-    /// The graph as it would be under a scenario.
-    ///
-    /// Applies the operations of the scenario's bases, outermost first, then
-    /// its own. The stored graph is not changed.
+    /// The graph as it would be under a scenario. The stored graph is not
+    /// changed.
     ///
     /// # Errors
-    /// Returns an error if the scenario or a base is missing, the bases form a
-    /// loop, or an operation no longer fits the graph.
+    /// As for [`Self::project`].
     pub fn with_scenario(&self, name_or_id: &str) -> Result<Self> {
-        let mut graph = self.working_copy();
-        for (scenario_id, op) in self.scenario_ops(name_or_id)? {
-            graph
-                .apply_op(op)
-                .with_context(|| format!("Cannot apply {scenario_id}"))?;
-        }
-        Ok(graph)
+        Ok(self.project(name_or_id)?.0)
     }
 
     /// The changes that would bring this graph to a scenario, in order, each
     /// with the change that undoes it.
     ///
-    /// Changes that are already in effect are left out, so a base scenario that
-    /// has been applied does not get in the way of the next one.
+    /// # Errors
+    /// As for [`Self::project`].
+    pub fn changes_for_scenario(&self, name_or_id: &str) -> Result<Vec<(ChangeOp, ChangeOp)>> {
+        Ok(self.project(name_or_id)?.1)
+    }
+
+    /// Apply a scenario to a copy of this graph: the operations of its bases,
+    /// outermost first, then its own.
+    ///
+    /// An operation says how the graph should be, so one that is already in
+    /// effect is skipped. That way a scenario that has been applied, in whole or
+    /// as a base, still works.
     ///
     /// # Errors
-    /// Returns an error if the scenario or a base is missing, or an operation
-    /// does not fit the graph.
-    pub fn changes_for_scenario(&self, name_or_id: &str) -> Result<Vec<(ChangeOp, ChangeOp)>> {
+    /// Returns an error if the scenario or a base is missing, the bases form a
+    /// loop, or an operation needs a repo or group that no longer exists.
+    fn project(&self, name_or_id: &str) -> Result<(Self, Vec<(ChangeOp, ChangeOp)>)> {
         let mut graph = self.working_copy();
         let mut changes = Vec::new();
         for (scenario_id, op) in self.scenario_ops(name_or_id)? {
@@ -465,17 +466,15 @@ impl EcosystemGraph {
             }
             let undo = graph
                 .undo_of(op)
-                .with_context(|| format!("Cannot apply {scenario_id}"))?;
-            graph
-                .apply_op(op)
+                .and_then(|undo| graph.apply_op(op).map(|()| undo))
                 .with_context(|| format!("Cannot apply {scenario_id}"))?;
             changes.push((op.clone(), undo));
         }
-        Ok(changes)
+        Ok((graph, changes))
     }
 
     /// A copy of all stores that can be changed freely.
-    pub(crate) fn working_copy(&self) -> Self {
+    fn working_copy(&self) -> Self {
         let mut graph = Self {
             store: self.store.clone(),
             aspects: self.aspects.clone(),

@@ -110,24 +110,25 @@ fn a_scenario_builds_on_its_base() {
     assert_eq!(yard.edges("later"), ["alpha>beta"]);
     assert_eq!(yard.edges("next"), ["alpha>beta", "beta>gamma"]);
 
-    // "later" removes the edge that this operation adds.
-    yard.fails("scenario remove-op next --index 1", "scenario:later");
-    assert_eq!(yard.edges("next"), ["alpha>beta", "beta>gamma"]);
+    // Without the edge from "next", "later" already is as it should be.
+    yard.ok("scenario remove-op next --index 1");
+    assert_eq!(yard.edges("next"), ["alpha>beta"]);
+    assert_eq!(yard.edges("later"), ["alpha>beta"]);
 }
 
 #[test]
 fn a_stale_scenario_is_reported_and_can_be_repaired() {
     let yard = Yard::new();
-    yard.ok("scenario add-op next --op remove-edge --from alpha --to beta");
-    yard.ok("edge remove --from alpha --to beta");
-    yard.fails("export --scenario next", "Edge not found");
+    yard.ok("scenario add-op next --op set-group --group core --repos beta");
+    yard.ok("group delete core");
+    yard.fails("export --scenario next", "Group not found");
 
     // It does not block work on other scenarios.
     yard.ok("scenario create other");
     yard.ok("scenario add-op other --op add-edge --from alpha --to gamma");
 
     yard.ok("scenario remove-op next --index 1");
-    assert!(yard.edges("next").is_empty());
+    assert_eq!(yard.edges("next"), ["alpha>beta"]);
 }
 
 #[test]
@@ -147,7 +148,7 @@ fn bad_operations_are_refused() {
     );
     yard.fails(
         &format!("{add} remove-edge --edge edge:nope"),
-        "would break",
+        "Edge not found",
     );
     yard.fails(&format!("{add} set-group --group nope"), "Group not found");
     yard.fails("scenario add-op nope --op add-edge", "Scenario not found");
@@ -223,9 +224,11 @@ fn a_failed_operation_does_not_undo_earlier_manual_work() {
 #[test]
 fn a_plan_skips_what_an_applied_base_already_did() {
     let yard = planned();
+    yard.ok("apply apply p");
+    assert_eq!(yard.edges("next"), ["beta>gamma"]);
+    // The applied base must not stop work on the next scenario.
     yard.ok("scenario create later --base next");
     yard.ok("scenario add-op later --op add-edge --from alpha --to gamma");
-    yard.ok("apply apply p");
     yard.ok("plan create q --scenario later");
     assert!(yard.ok("plan show q").contains("Operations (1)"));
     yard.ok("apply apply q");

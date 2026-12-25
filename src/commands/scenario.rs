@@ -287,9 +287,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
             let op = build_op(&graph.with_scenario(&id)?, &args)?;
             let line = op.description();
 
-            let before = broken(&graph);
             changeset_mut(&mut graph, &id).ops.push(op);
-            check_none_broken(&graph, &before)?;
             graph.save(&data_dir)?;
             println!("Added to {}: {}", id, line);
         }
@@ -301,13 +299,11 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
                 .index
                 .ok_or_else(|| anyhow::anyhow!("--index is required (see scenario show)"))?;
 
-            let before = broken(&graph);
             let ops = &mut changeset_mut(&mut graph, &id).ops;
             if index == 0 || index > ops.len() {
                 anyhow::bail!("No operation {} in {} ({} ops)", index, id, ops.len());
             }
             let op = ops.remove(index - 1);
-            check_none_broken(&graph, &before)?;
             graph.save(&data_dir)?;
             println!("Removed from {}: {}", id, op.description());
         }
@@ -354,6 +350,9 @@ fn build_op(graph: &EcosystemGraph, args: &OpArgs) -> Result<ChangeOp> {
         }
         Some("remove-edge") => {
             if let Some(id) = &args.edge {
+                if !graph.edges().iter().any(|e| e.id == *id) {
+                    anyhow::bail!("Edge not found: {}", id);
+                }
                 return Ok(ChangeOp::RemoveEdge {
                     edge_id: id.clone(),
                 });
@@ -443,27 +442,6 @@ fn changeset_mut<'a>(graph: &'a mut EcosystemGraph, scenario_id: &str) -> &'a mu
             changesets.len() - 1
         });
     &mut changesets[i]
-}
-
-/// Scenarios whose operations no longer fit the graph
-fn broken(graph: &EcosystemGraph) -> Vec<String> {
-    let scenarios = graph.store.scenarios.iter();
-    scenarios
-        .filter(|s| graph.with_scenario(&s.id).is_err())
-        .map(|s| s.id.clone())
-        .collect()
-}
-
-/// Refuse an edit that breaks a scenario which applied before it.
-///
-/// Scenarios that were already broken do not count, so they can be repaired.
-fn check_none_broken(graph: &EcosystemGraph, before: &[String]) -> Result<()> {
-    let mut new = broken(graph);
-    new.retain(|id| !before.contains(id));
-    if !new.is_empty() {
-        anyhow::bail!("This would break: {}", new.join(", "));
-    }
-    Ok(())
 }
 
 /// Convert a name to a slug for IDs

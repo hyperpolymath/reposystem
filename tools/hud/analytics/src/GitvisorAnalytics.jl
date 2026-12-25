@@ -122,7 +122,7 @@ function analyze_commits(commits::Vector{CommitData}; period=Month(1))
 
     # Commit size distribution
     df.total_changes = df.additions .+ df.deletions
-    size_stats = describe(df.total_changes)
+    size_stats = summarystats(df.total_changes)
 
     return Dict(
         :total_commits => total_commits,
@@ -365,7 +365,8 @@ function team_velocity(prs::Vector{PRData}; sprints=4, sprint_length=Day(14))
         sprint_start = start_date + (i-1) * sprint_length
         sprint_end = sprint_start + sprint_length
 
-        sprint_prs = filter(pr -> sprint_start <= pr.merged_at < sprint_end, merged)
+        # Half-open at the start: end_date is the latest merge and must count.
+        sprint_prs = filter(pr -> sprint_start < pr.merged_at <= sprint_end, merged)
         push!(velocities, length(sprint_prs))
     end
 

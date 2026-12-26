@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 
 name = "GitvisorAnalytics"
-uuid = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+uuid = "01a2b034-c2f5-831b-867b-3606427b46f2"
 authors = ["Gitvisor Contributors"]
 version = "0.1.0"
 

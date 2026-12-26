@@ -320,7 +320,7 @@ version = "9.55.1+0"
 [[deps.GitvisorAnalytics]]
 deps = ["CSV", "DataFrames", "Dates", "HTTP", "JSON3", "Plots", "Statistics", "StatsBase"]
 path = "."
-uuid = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+uuid = "01a2b034-c2f5-831b-867b-3606427b46f2"
 version = "0.1.0"
 
 [[deps.Glib_jll]]

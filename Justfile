@@ -482,3 +482,8 @@ sync-aggregator *ARGS:
 # Drift alarm: classify submodule-gitlink drift across the estate (A2ML out).
 aggregator-drift:
     @julia scripts/gitlink-drift.jl "$${REPOS_DIR:-$$HOME/dev/repos}/repos-monorepo"
+
+# Delegate to a local git-scripts checkout. Forward each argument literally.
+[positional-arguments]
+funding *args:
+    @just --justfile "${GIT_SCRIPTS_DIR:-../git-scripts}/Justfile" funding "$@"

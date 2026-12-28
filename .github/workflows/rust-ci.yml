@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   rust-ci:
-    uses: metadatastician/standards/.github/workflows/rust-ci-reusable.yml@bd0df9ead7faf0cdfe0e13e7966d91e28d0101d4
+    uses: metadatastician/standards/.github/workflows/rust-ci-reusable.yml@fe1656a2e400e3da04e8308e9d8430f3b9b27609
     permissions:
       actions: read
       contents: read

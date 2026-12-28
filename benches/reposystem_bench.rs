@@ -66,7 +66,7 @@ fn build_graph(num_repos: usize) -> EcosystemGraph {
     // Add repos
     for i in 0..num_repos {
         let repo = make_test_repo(i);
-        let _ = graph.add_repo(repo);
+        graph.add_repo(repo);
     }
 
     // Add some edges (create a chain: 0→1→2→...→N-1)
@@ -124,7 +124,7 @@ fn bench_graph_construction(c: &mut Criterion) {
             let mut graph = EcosystemGraph::new();
             for i in 0..10 {
                 let repo = make_test_repo(black_box(i));
-                let _ = graph.add_repo(repo);
+                graph.add_repo(repo);
             }
             black_box(graph)
         })
@@ -135,7 +135,7 @@ fn bench_graph_construction(c: &mut Criterion) {
             let mut graph = EcosystemGraph::new();
             for i in 0..50 {
                 let repo = make_test_repo(black_box(i));
-                let _ = graph.add_repo(repo);
+                graph.add_repo(repo);
             }
             black_box(graph)
         })
@@ -146,7 +146,7 @@ fn bench_graph_construction(c: &mut Criterion) {
             let mut graph = EcosystemGraph::new();
             for i in 0..100 {
                 let repo = make_test_repo(black_box(i));
-                let _ = graph.add_repo(repo);
+                graph.add_repo(repo);
             }
             black_box(graph)
         })
@@ -164,7 +164,7 @@ fn bench_graph_edges(c: &mut Criterion) {
                 let mut graph = EcosystemGraph::new();
                 for i in 0..10 {
                     let repo = make_test_repo(i);
-                    let _ = graph.add_repo(repo);
+                    graph.add_repo(repo);
                 }
                 graph
             },
@@ -185,7 +185,7 @@ fn bench_graph_edges(c: &mut Criterion) {
                 let mut graph = EcosystemGraph::new();
                 for i in 0..50 {
                     let repo = make_test_repo(i);
-                    let _ = graph.add_repo(repo);
+                    graph.add_repo(repo);
                 }
                 graph
             },

@@ -43,11 +43,11 @@ pub fn run(
             graph.add_edge(edge)?;
             graph.save(&data_dir)?;
 
-            println!("Created edge: {} -> {}", from_id, to_id);
+            println!("Created edge: {from_id} -> {to_id}");
             if let Some(l) = label {
-                println!("  label: {}", l);
+                println!("  label: {l}");
             }
-            println!("  id: {}", edge_id);
+            println!("  id: {edge_id}");
         }
 
         "remove" | "delete" | "rm" => {
@@ -67,9 +67,9 @@ pub fn run(
 
             if removed > 0 {
                 graph.save(&data_dir)?;
-                println!("Removed {} edge(s) from {} -> {}", removed, from_id, to_id);
+                println!("Removed {removed} edge(s) from {from_id} -> {to_id}");
             } else {
-                println!("No edges found from {} -> {}", from_id, to_id);
+                println!("No edges found from {from_id} -> {to_id}");
             }
         }
 
@@ -98,7 +98,7 @@ pub fn run(
         }
 
         other => {
-            anyhow::bail!("Unknown action: {}. Valid: add, remove, list", other);
+            anyhow::bail!("Unknown action: {other}. Valid: add, remove, list");
         }
     }
 
@@ -125,8 +125,7 @@ pub(crate) fn build_edge(graph: &EcosystemGraph, spec: EdgeSpec) -> Result<Edge>
         "mirrors" => RelationType::Mirrors,
         "replaces" => RelationType::Replaces,
         other => anyhow::bail!(
-            "Unknown relation type: {}. Valid: uses, provides, extends, mirrors, replaces",
-            other
+            "Unknown relation type: {other}. Valid: uses, provides, extends, mirrors, replaces"
         ),
     };
     let channel = match spec.channel.unwrap_or("unknown") {
@@ -137,8 +136,7 @@ pub(crate) fn build_edge(graph: &EcosystemGraph, spec: EdgeSpec) -> Result<Edge>
         "human" => Channel::Human,
         "unknown" => Channel::Unknown,
         other => anyhow::bail!(
-            "Unknown channel: {}. Valid: api, artifact, config, runtime, human, unknown",
-            other
+            "Unknown channel: {other}. Valid: api, artifact, config, runtime, human, unknown"
         ),
     };
 
@@ -172,7 +170,7 @@ pub(crate) fn resolve_repo_id(graph: &EcosystemGraph, name_or_id: &str) -> Resul
         if graph.get_repo(name_or_id).is_some() {
             return Ok(name_or_id.to_string());
         }
-        anyhow::bail!("Repo not found: {}", name_or_id);
+        anyhow::bail!("Repo not found: {name_or_id}");
     }
 
     // Otherwise, search by name
@@ -183,10 +181,10 @@ pub(crate) fn resolve_repo_id(graph: &EcosystemGraph, name_or_id: &str) -> Resul
         .collect();
 
     match matches.len() {
-        0 => anyhow::bail!("No repo found matching: {}", name_or_id),
+        0 => anyhow::bail!("No repo found matching: {name_or_id}"),
         1 => Ok(matches[0].id.clone()),
         _ => {
-            eprintln!("Multiple repos match '{}':", name_or_id);
+            eprintln!("Multiple repos match '{name_or_id}':");
             for r in &matches {
                 eprintln!("  {} ({})", r.name, r.id);
             }
@@ -202,12 +200,14 @@ fn get_data_dir() -> Result<PathBuf> {
     }
 
     let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join(".reposystem")
-        });
+        .map_or_else(
+            || {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join(".reposystem")
+            },
+            |dirs| dirs.data_dir().to_path_buf(),
+        );
 
     Ok(data_dir)
 }

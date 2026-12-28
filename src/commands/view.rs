@@ -165,7 +165,7 @@ fn run_app<B: ratatui::backend::Backend>(
     loop {
         terminal
             .draw(|f| ui(f, app))
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("{e}")))?;
+            .map_err(|e| io::Error::other(format!("{e}")))?;
 
         if let Event::Key(key) = event::read()? {
             if key.kind == KeyEventKind::Press {
@@ -436,7 +436,7 @@ fn render_detail(f: &mut Frame, app: &App, area: Rect) {
                         .get_repo(member)
                         .map(|r| r.name.as_str())
                         .unwrap_or(member);
-                    lines.push(Line::from(format!("  - {}", name)));
+                    lines.push(Line::from(format!("  - {name}")));
                 }
                 lines
             } else {
@@ -502,12 +502,14 @@ fn get_data_dir() -> Result<PathBuf> {
     }
 
     let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join(".reposystem")
-        });
+        .map_or_else(
+            || {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join(".reposystem")
+            },
+            |dirs| dirs.data_dir().to_path_buf(),
+        );
 
     Ok(data_dir)
 }

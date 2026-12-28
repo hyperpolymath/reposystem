@@ -59,14 +59,14 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
 
             // Check if scenario already exists
             if graph.store.scenarios.iter().any(|s| s.id == scenario_id) {
-                anyhow::bail!("Scenario already exists: {}", name);
+                anyhow::bail!("Scenario already exists: {name}");
             }
 
             // Validate base scenario if provided
             if let Some(ref base_name) = base {
                 let base_id = format!("scenario:{}", slug(base_name));
                 if !graph.store.scenarios.iter().any(|s| s.id == base_id) {
-                    anyhow::bail!("Base scenario not found: {}", base_name);
+                    anyhow::bail!("Base scenario not found: {base_name}");
                 }
             }
 
@@ -75,7 +75,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
             let scenario = Scenario {
                 kind: "Scenario".into(),
                 id: scenario_id.clone(),
-                name: name.to_string(),
+                name: name.clone(),
                 base: base_id,
                 description: None,
                 created_at: Utc::now(),
@@ -92,9 +92,9 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
             graph.store.changesets.push(changeset);
             graph.save(&data_dir)?;
 
-            println!("Created scenario: {} ({})", name, scenario_id);
+            println!("Created scenario: {name} ({scenario_id})");
             if let Some(b) = base {
-                println!("  base: {}", b);
+                println!("  base: {b}");
             }
         }
 
@@ -112,11 +112,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
                 .collect();
 
             if !dependents.is_empty() {
-                anyhow::bail!(
-                    "Cannot delete scenario '{}': used as base by: {:?}",
-                    name,
-                    dependents
-                );
+                anyhow::bail!("Cannot delete scenario '{name}': used as base by: {dependents:?}");
             }
 
             let before = graph.store.scenarios.len();
@@ -131,9 +127,9 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
 
             if graph.store.scenarios.len() < before {
                 graph.save(&data_dir)?;
-                println!("Deleted scenario: {}", name);
+                println!("Deleted scenario: {name}");
             } else {
-                println!("Scenario not found: {}", name);
+                println!("Scenario not found: {name}");
             }
         }
 
@@ -152,8 +148,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
                     .changesets
                     .iter()
                     .find(|c| c.scenario_id == scenario.id)
-                    .map(|c| c.ops.len())
-                    .unwrap_or(0);
+                    .map_or(0, |c| c.ops.len());
 
                 let base_info = scenario
                     .base
@@ -174,7 +169,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
                 .scenarios
                 .iter()
                 .find(|s| s.id == scenario_id || s.name == name)
-                .ok_or_else(|| anyhow::anyhow!("Scenario not found: {}", name))?;
+                .ok_or_else(|| anyhow::anyhow!("Scenario not found: {name}"))?;
 
             let changeset = graph
                 .store
@@ -185,10 +180,10 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
             println!("Scenario: {}", scenario.name);
             println!("  id: {}", scenario.id);
             if let Some(base) = &scenario.base {
-                println!("  base: {}", base);
+                println!("  base: {base}");
             }
             if let Some(desc) = &scenario.description {
-                println!("  description: {}", desc);
+                println!("  description: {desc}");
             }
             println!(
                 "  created: {}",
@@ -208,9 +203,8 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
             let name =
                 name.ok_or_else(|| anyhow::anyhow!("Scenario name is required for compare"))?;
             let scenario_a_id = format!("scenario:{}", slug(&name));
-            let scenario_b_id = base
-                .map(|b| format!("scenario:{}", slug(&b)))
-                .unwrap_or_else(|| "baseline".into());
+            let scenario_b_id =
+                base.map_or_else(|| "baseline".into(), |b| format!("scenario:{}", slug(&b)));
 
             let scenario_a = graph
                 .store
@@ -219,7 +213,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
                 .find(|s| s.id == scenario_a_id || s.name == name);
 
             if scenario_a.is_none() {
-                anyhow::bail!("Scenario not found: {}", name);
+                anyhow::bail!("Scenario not found: {name}");
             }
             if scenario_b_id != "baseline"
                 && !graph.store.scenarios.iter().any(|s| s.id == scenario_b_id)
@@ -255,11 +249,11 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
                     })
             };
 
-            let ops_a = changeset_a.map(|c| c.ops.len()).unwrap_or(0);
-            let ops_b = changeset_b.map(|c| c.ops.len()).unwrap_or(0);
+            let ops_a = changeset_a.map_or(0, |c| c.ops.len());
+            let ops_b = changeset_b.map_or(0, |c| c.ops.len());
 
             println!("Comparing scenarios:");
-            println!("  A: {} ({} ops)", name, ops_a);
+            println!("  A: {name} ({ops_a} ops)");
             println!(
                 "  B: {} ({} ops)",
                 scenario_b_id.replace("scenario:", ""),
@@ -289,7 +283,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
 
             changeset_mut(&mut graph, &id).ops.push(op);
             graph.save(&data_dir)?;
-            println!("Added to {}: {}", id, line);
+            println!("Added to {id}: {line}");
         }
 
         "remove-op" => {
@@ -310,8 +304,7 @@ pub fn run(action: &str, name: Option<String>, base: Option<String>, args: OpArg
 
         other => {
             anyhow::bail!(
-                "Unknown action: {}. Valid: create, delete, list, show, compare, add-op, remove-op",
-                other
+                "Unknown action: {other}. Valid: create, delete, list, show, compare, add-op, remove-op"
             );
         }
     }
@@ -351,7 +344,7 @@ fn build_op(graph: &EcosystemGraph, args: &OpArgs) -> Result<ChangeOp> {
         Some("remove-edge") => {
             if let Some(id) = &args.edge {
                 if !graph.edges().iter().any(|e| e.id == *id) {
-                    anyhow::bail!("Edge not found: {}", id);
+                    anyhow::bail!("Edge not found: {id}");
                 }
                 return Ok(ChangeOp::RemoveEdge {
                     edge_id: id.clone(),
@@ -366,11 +359,11 @@ fn build_op(graph: &EcosystemGraph, args: &OpArgs) -> Result<ChangeOp> {
                 .map(|e| e.id.clone())
                 .collect();
             match ids.as_slice() {
-                [] => anyhow::bail!("No edge from {} to {}", from, to),
+                [] => anyhow::bail!("No edge from {from} to {to}"),
                 [id] => Ok(ChangeOp::RemoveEdge {
                     edge_id: id.clone(),
                 }),
-                _ => anyhow::bail!("Several edges match; choose one with --edge: {:?}", ids),
+                _ => anyhow::bail!("Several edges match; choose one with --edge: {ids:?}"),
             }
         }
         Some("set-group") => {
@@ -383,7 +376,7 @@ fn build_op(graph: &EcosystemGraph, args: &OpArgs) -> Result<ChangeOp> {
                 .iter()
                 .find(|g| g.id == group || g.name == group)
                 .map(|g| g.id.clone())
-                .ok_or_else(|| anyhow::anyhow!("Group not found: {}", group))?;
+                .ok_or_else(|| anyhow::anyhow!("Group not found: {group}"))?;
             let members = args
                 .repos
                 .iter()
@@ -416,12 +409,11 @@ fn build_op(graph: &EcosystemGraph, args: &OpArgs) -> Result<ChangeOp> {
                 .next();
             Ok(ChangeOp::RemoveAnnotation {
                 annotation_id: found
-                    .ok_or_else(|| anyhow::anyhow!("No {} annotation on {}", aspect, target))?,
+                    .ok_or_else(|| anyhow::anyhow!("No {aspect} annotation on {target}"))?,
             })
         }
         Some(other) => anyhow::bail!(
-            "Unknown operation: {}. Valid: add-edge, remove-edge, set-group, add-annotation, remove-annotation",
-            other
+            "Unknown operation: {other}. Valid: add-edge, remove-edge, set-group, add-annotation, remove-annotation"
         ),
         None => anyhow::bail!("--op is required: add-edge, remove-edge, set-group, add-annotation or remove-annotation"),
     }
@@ -461,12 +453,14 @@ fn get_data_dir() -> Result<PathBuf> {
     }
 
     let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join(".reposystem")
-        });
+        .map_or_else(
+            || {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join(".reposystem")
+            },
+            |dirs| dirs.data_dir().to_path_buf(),
+        );
 
     Ok(data_dir)
 }

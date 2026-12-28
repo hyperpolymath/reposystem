@@ -104,12 +104,14 @@ fn get_data_dir() -> Result<PathBuf> {
 
     // Use XDG data directory or fallback
     let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join(".reposystem")
-        });
+        .map_or_else(
+            || {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join(".reposystem")
+            },
+            |dirs| dirs.data_dir().to_path_buf(),
+        );
 
     Ok(data_dir)
 }

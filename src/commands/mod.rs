@@ -32,12 +32,13 @@ pub fn data_dir() -> Result<PathBuf> {
     if let Ok(dir) = std::env::var("REPOSYSTEM_DATA_DIR") {
         return Ok(PathBuf::from(dir));
     }
-    let dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| {
+    let dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem").map_or_else(
+        || {
             std::env::current_dir()
                 .unwrap_or_else(|_| PathBuf::from("."))
                 .join(".reposystem")
-        });
+        },
+        |dirs| dirs.data_dir().to_path_buf(),
+    );
     Ok(dir)
 }

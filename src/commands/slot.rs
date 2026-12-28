@@ -67,7 +67,7 @@ pub fn run_slot(action: &str, name: Option<String>, args: SlotArgs) -> Result<()
 
             // Check if slot already exists
             if graph.slots.slots.iter().any(|s| s.id == slot_id) {
-                anyhow::bail!("Slot already exists: {}", slot_id);
+                anyhow::bail!("Slot already exists: {slot_id}");
             }
 
             let capabilities: Vec<String> = args
@@ -80,7 +80,7 @@ pub fn run_slot(action: &str, name: Option<String>, args: SlotArgs) -> Result<()
                 id: slot_id.clone(),
                 name: name.clone(),
                 category: category.clone(),
-                description: args.description.unwrap_or_else(|| format!("{} slot", name)),
+                description: args.description.unwrap_or_else(|| format!("{name} slot")),
                 interface_version: args.version,
                 required_capabilities: capabilities,
             };
@@ -88,8 +88,8 @@ pub fn run_slot(action: &str, name: Option<String>, args: SlotArgs) -> Result<()
             graph.slots.slots.push(slot);
             graph.save(&data_dir)?;
 
-            println!("Created slot: {} ({})", name, slot_id);
-            println!("  category: {}", category);
+            println!("Created slot: {name} ({slot_id})");
+            println!("  category: {category}");
         }
 
         "delete" | "rm" => {
@@ -106,7 +106,7 @@ pub fn run_slot(action: &str, name: Option<String>, args: SlotArgs) -> Result<()
                     .iter()
                     .find(|s| s.name == name)
                     .map(|s| s.id.clone())
-                    .ok_or_else(|| anyhow::anyhow!("Slot not found: {}", name))?
+                    .ok_or_else(|| anyhow::anyhow!("Slot not found: {name}"))?
             };
 
             // Check if any providers use this slot
@@ -119,11 +119,7 @@ pub fn run_slot(action: &str, name: Option<String>, args: SlotArgs) -> Result<()
                 .collect();
 
             if !providers.is_empty() {
-                anyhow::bail!(
-                    "Cannot delete slot '{}': has providers: {:?}",
-                    name,
-                    providers
-                );
+                anyhow::bail!("Cannot delete slot '{name}': has providers: {providers:?}");
             }
 
             let before = graph.slots.slots.len();
@@ -131,9 +127,9 @@ pub fn run_slot(action: &str, name: Option<String>, args: SlotArgs) -> Result<()
 
             if graph.slots.slots.len() < before {
                 graph.save(&data_dir)?;
-                println!("Deleted slot: {}", name);
+                println!("Deleted slot: {name}");
             } else {
-                println!("Slot not found: {}", name);
+                println!("Slot not found: {name}");
             }
         }
 
@@ -149,7 +145,7 @@ pub fn run_slot(action: &str, name: Option<String>, args: SlotArgs) -> Result<()
                 let version_info = slot
                     .interface_version
                     .as_ref()
-                    .map(|v| format!(" ({})", v))
+                    .map(|v| format!(" ({v})"))
                     .unwrap_or_default();
 
                 println!(
@@ -169,15 +165,15 @@ pub fn run_slot(action: &str, name: Option<String>, args: SlotArgs) -> Result<()
                 .slots
                 .slots
                 .iter()
-                .find(|s| s.id == name || s.name == name || s.id.ends_with(&format!(".{}", name)))
-                .ok_or_else(|| anyhow::anyhow!("Slot not found: {}", name))?;
+                .find(|s| s.id == name || s.name == name || s.id.ends_with(&format!(".{name}")))
+                .ok_or_else(|| anyhow::anyhow!("Slot not found: {name}"))?;
 
             println!("Slot: {}", slot.name);
             println!("  id: {}", slot.id);
             println!("  category: {}", slot.category);
             println!("  description: {}", slot.description);
             if let Some(v) = &slot.interface_version {
-                println!("  interface version: {}", v);
+                println!("  interface version: {v}");
             }
             if !slot.required_capabilities.is_empty() {
                 println!("  required capabilities: {:?}", slot.required_capabilities);
@@ -223,16 +219,13 @@ pub fn run_slot(action: &str, name: Option<String>, args: SlotArgs) -> Result<()
                         .find(|p| p.id == b.provider_id)
                         .map(|p| p.name.as_str())
                         .unwrap_or(&b.provider_id);
-                    println!("    {} -> {}", consumer_name, provider);
+                    println!("    {consumer_name} -> {provider}");
                 }
             }
         }
 
         other => {
-            anyhow::bail!(
-                "Unknown slot action: {}. Valid: create, delete, list, show",
-                other
-            );
+            anyhow::bail!("Unknown slot action: {other}. Valid: create, delete, list, show");
         }
     }
 
@@ -258,18 +251,18 @@ pub fn run_provider(action: &str, name: Option<String>, args: ProviderArgs) -> R
                 if graph.slots.slots.iter().any(|s| s.id == slot_ref) {
                     slot_ref
                 } else {
-                    anyhow::bail!("Slot not found: {}", slot_ref);
+                    anyhow::bail!("Slot not found: {slot_ref}");
                 }
             } else {
                 // Try to find by name or suffix
                 let found = graph.slots.slots.iter().find(|s| {
                     s.name == slot_ref
-                        || s.id.ends_with(&format!(".{}", slot_ref))
-                        || s.id == format!("slot:{}", slot_ref)
+                        || s.id.ends_with(&format!(".{slot_ref}"))
+                        || s.id == format!("slot:{slot_ref}")
                 });
                 match found {
                     Some(slot) => slot.id.clone(),
-                    None => anyhow::bail!("Slot not found: {}", slot_ref),
+                    None => anyhow::bail!("Slot not found: {slot_ref}"),
                 }
             };
 
@@ -277,7 +270,7 @@ pub fn run_provider(action: &str, name: Option<String>, args: ProviderArgs) -> R
 
             // Check if provider already exists
             if graph.slots.providers.iter().any(|p| p.id == provider_id) {
-                anyhow::bail!("Provider already exists: {}", provider_id);
+                anyhow::bail!("Provider already exists: {provider_id}");
             }
 
             let provider_type = match args.provider_type.as_deref() {
@@ -286,8 +279,7 @@ pub fn run_provider(action: &str, name: Option<String>, args: ProviderArgs) -> R
                 Some("external") => ProviderType::External,
                 Some("stub") => ProviderType::Stub,
                 Some(other) => anyhow::bail!(
-                    "Unknown provider type: {}. Valid: local, ecosystem, external, stub",
-                    other
+                    "Unknown provider type: {other}. Valid: local, ecosystem, external, stub"
                 ),
                 None => ProviderType::Local,
             };
@@ -299,7 +291,7 @@ pub fn run_provider(action: &str, name: Option<String>, args: ProviderArgs) -> R
                     .repos
                     .iter()
                     .find(|r| r.name == *repo_name || r.id == *repo_name)
-                    .ok_or_else(|| anyhow::anyhow!("Repository not found: {}", repo_name))?;
+                    .ok_or_else(|| anyhow::anyhow!("Repository not found: {repo_name}"))?;
                 Some(repo.id.clone())
             } else {
                 None
@@ -327,8 +319,8 @@ pub fn run_provider(action: &str, name: Option<String>, args: ProviderArgs) -> R
             graph.slots.providers.push(provider);
             graph.save(&data_dir)?;
 
-            println!("Created provider: {} ({})", name, provider_id);
-            println!("  for slot: {}", slot_id);
+            println!("Created provider: {name} ({provider_id})");
+            println!("  for slot: {slot_id}");
         }
 
         "delete" | "rm" => {
@@ -343,7 +335,7 @@ pub fn run_provider(action: &str, name: Option<String>, args: ProviderArgs) -> R
                     .iter()
                     .find(|p| p.name == name)
                     .map(|p| p.id.clone())
-                    .ok_or_else(|| anyhow::anyhow!("Provider not found: {}", name))?
+                    .ok_or_else(|| anyhow::anyhow!("Provider not found: {name}"))?
             };
 
             // Check if any bindings use this provider
@@ -355,11 +347,7 @@ pub fn run_provider(action: &str, name: Option<String>, args: ProviderArgs) -> R
                 .collect();
 
             if !bindings.is_empty() {
-                anyhow::bail!(
-                    "Cannot delete provider '{}': used by bindings: {:?}",
-                    name,
-                    bindings
-                );
+                anyhow::bail!("Cannot delete provider '{name}': used by bindings: {bindings:?}");
             }
 
             let before = graph.slots.providers.len();
@@ -367,9 +355,9 @@ pub fn run_provider(action: &str, name: Option<String>, args: ProviderArgs) -> R
 
             if graph.slots.providers.len() < before {
                 graph.save(&data_dir)?;
-                println!("Deleted provider: {}", name);
+                println!("Deleted provider: {name}");
             } else {
-                println!("Provider not found: {}", name);
+                println!("Provider not found: {name}");
             }
         }
 
@@ -409,7 +397,7 @@ pub fn run_provider(action: &str, name: Option<String>, args: ProviderArgs) -> R
                 .providers
                 .iter()
                 .find(|p| p.id == name || p.name == name)
-                .ok_or_else(|| anyhow::anyhow!("Provider not found: {}", name))?;
+                .ok_or_else(|| anyhow::anyhow!("Provider not found: {name}"))?;
 
             println!("Provider: {}", provider.name);
             println!("  id: {}", provider.id);
@@ -420,13 +408,13 @@ pub fn run_provider(action: &str, name: Option<String>, args: ProviderArgs) -> R
                     .get_repo(repo_id)
                     .map(|r| r.name.as_str())
                     .unwrap_or(repo_id);
-                println!("  repo: {}", repo_name);
+                println!("  repo: {repo_name}");
             }
             if let Some(ref uri) = provider.external_uri {
-                println!("  uri: {}", uri);
+                println!("  uri: {uri}");
             }
             if let Some(ref v) = provider.interface_version {
-                println!("  interface version: {}", v);
+                println!("  interface version: {v}");
             }
             if !provider.capabilities.is_empty() {
                 println!("  capabilities: {:?}", provider.capabilities);
@@ -448,16 +436,13 @@ pub fn run_provider(action: &str, name: Option<String>, args: ProviderArgs) -> R
                         .get_repo(&b.consumer_id)
                         .map(|r| r.name.as_str())
                         .unwrap_or(&b.consumer_id);
-                    println!("    {}", consumer_name);
+                    println!("    {consumer_name}");
                 }
             }
         }
 
         other => {
-            anyhow::bail!(
-                "Unknown provider action: {}. Valid: create, delete, list, show",
-                other
-            );
+            anyhow::bail!("Unknown provider action: {other}. Valid: create, delete, list, show");
         }
     }
 
@@ -489,24 +474,24 @@ pub fn run_binding(action: &str, args: BindingArgs) -> Result<()> {
                 .iter()
                 .find(|r| r.name == consumer || r.id == consumer)
                 .map(|r| r.id.clone())
-                .ok_or_else(|| anyhow::anyhow!("Consumer repo not found: {}", consumer))?;
+                .ok_or_else(|| anyhow::anyhow!("Consumer repo not found: {consumer}"))?;
 
             // Resolve slot ID - try exact match, then name match, then suffix match
             let slot_id = if slot_ref.starts_with("slot:") {
                 if graph.slots.slots.iter().any(|s| s.id == slot_ref) {
                     slot_ref
                 } else {
-                    anyhow::bail!("Slot not found: {}", slot_ref);
+                    anyhow::bail!("Slot not found: {slot_ref}");
                 }
             } else {
                 let found = graph.slots.slots.iter().find(|s| {
                     s.name == slot_ref
-                        || s.id.ends_with(&format!(".{}", slot_ref))
-                        || s.id == format!("slot:{}", slot_ref)
+                        || s.id.ends_with(&format!(".{slot_ref}"))
+                        || s.id == format!("slot:{slot_ref}")
                 });
                 match found {
                     Some(slot) => slot.id.clone(),
-                    None => anyhow::bail!("Slot not found: {}", slot_ref),
+                    None => anyhow::bail!("Slot not found: {slot_ref}"),
                 }
             };
 
@@ -520,7 +505,7 @@ pub fn run_binding(action: &str, args: BindingArgs) -> Result<()> {
                     .iter()
                     .find(|p| p.name == provider_id)
                     .map(|p| p.id.clone())
-                    .ok_or_else(|| anyhow::anyhow!("Provider not found: {}", provider_id))?
+                    .ok_or_else(|| anyhow::anyhow!("Provider not found: {provider_id}"))?
             };
 
             // Verify provider exists and is for this slot
@@ -529,7 +514,7 @@ pub fn run_binding(action: &str, args: BindingArgs) -> Result<()> {
                 .providers
                 .iter()
                 .find(|p| p.id == provider_id)
-                .ok_or_else(|| anyhow::anyhow!("Provider not found: {}", provider_id))?;
+                .ok_or_else(|| anyhow::anyhow!("Provider not found: {provider_id}"))?;
 
             if provider.slot_id != slot_id {
                 anyhow::bail!(
@@ -577,10 +562,7 @@ pub fn run_binding(action: &str, args: BindingArgs) -> Result<()> {
                 .map(|p| p.name.as_str())
                 .unwrap_or(&provider_id);
 
-            println!(
-                "Bound {} to {} via {}",
-                consumer_name, slot_id, provider_name
-            );
+            println!("Bound {consumer_name} to {slot_id} via {provider_name}");
         }
 
         "unbind" | "delete" | "rm" => {
@@ -598,7 +580,7 @@ pub fn run_binding(action: &str, args: BindingArgs) -> Result<()> {
                 .iter()
                 .find(|r| r.name == consumer || r.id == consumer)
                 .map(|r| r.id.clone())
-                .ok_or_else(|| anyhow::anyhow!("Consumer repo not found: {}", consumer))?;
+                .ok_or_else(|| anyhow::anyhow!("Consumer repo not found: {consumer}"))?;
 
             // Resolve slot ID - try exact match, then name match, then suffix match
             let slot_id = if slot_ref.starts_with("slot:") {
@@ -606,8 +588,8 @@ pub fn run_binding(action: &str, args: BindingArgs) -> Result<()> {
             } else {
                 let found = graph.slots.slots.iter().find(|s| {
                     s.name == slot_ref
-                        || s.id.ends_with(&format!(".{}", slot_ref))
-                        || s.id == format!("slot:{}", slot_ref)
+                        || s.id.ends_with(&format!(".{slot_ref}"))
+                        || s.id == format!("slot:{slot_ref}")
                 });
                 match found {
                     Some(slot) => slot.id.clone(),
@@ -621,9 +603,9 @@ pub fn run_binding(action: &str, args: BindingArgs) -> Result<()> {
 
             if graph.slots.bindings.len() < before {
                 graph.save(&data_dir)?;
-                println!("Removed binding for {} from {}", consumer, slot_id);
+                println!("Removed binding for {consumer} from {slot_id}");
             } else {
-                println!("No binding found for {} on {}", consumer, slot_id);
+                println!("No binding found for {consumer} on {slot_id}");
             }
         }
 
@@ -648,10 +630,7 @@ pub fn run_binding(action: &str, args: BindingArgs) -> Result<()> {
                     .unwrap_or(&binding.provider_id);
                 let slot_short = binding.slot_id.replace("slot:", "");
 
-                println!(
-                    "  {} --[{}]--> {}",
-                    consumer_name, slot_short, provider_name
-                );
+                println!("  {consumer_name} --[{slot_short}]--> {provider_name}");
             }
         }
 
@@ -667,7 +646,7 @@ pub fn run_binding(action: &str, args: BindingArgs) -> Result<()> {
                 .iter()
                 .find(|r| r.name == consumer || r.id == consumer)
                 .map(|r| r.id.clone())
-                .ok_or_else(|| anyhow::anyhow!("Consumer repo not found: {}", consumer))?;
+                .ok_or_else(|| anyhow::anyhow!("Consumer repo not found: {consumer}"))?;
 
             let consumer_name = graph
                 .get_repo(&consumer_id)
@@ -676,11 +655,11 @@ pub fn run_binding(action: &str, args: BindingArgs) -> Result<()> {
 
             let bindings = graph.slots.bindings_for_consumer(&consumer_id);
             if bindings.is_empty() {
-                println!("No bindings for {}", consumer_name);
+                println!("No bindings for {consumer_name}");
                 return Ok(());
             }
 
-            println!("Bindings for {}:", consumer_name);
+            println!("Bindings for {consumer_name}:");
             for binding in bindings {
                 let provider = graph
                     .slots
@@ -697,10 +676,7 @@ pub fn run_binding(action: &str, args: BindingArgs) -> Result<()> {
         }
 
         other => {
-            anyhow::bail!(
-                "Unknown binding action: {}. Valid: bind, unbind, list, show",
-                other
-            );
+            anyhow::bail!("Unknown binding action: {other}. Valid: bind, unbind, list, show");
         }
     }
 
@@ -714,12 +690,14 @@ fn get_data_dir() -> Result<PathBuf> {
     }
 
     let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join(".reposystem")
-        });
+        .map_or_else(
+            || {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join(".reposystem")
+            },
+            |dirs| dirs.data_dir().to_path_buf(),
+        );
 
     Ok(data_dir)
 }

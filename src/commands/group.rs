@@ -35,7 +35,7 @@ pub fn run(action: &str, name: Option<String>, repos: Vec<String>) -> Result<()>
             graph.add_group(group);
             graph.save(&data_dir)?;
 
-            println!("Created group: {} ({})", name, group_id);
+            println!("Created group: {name} ({group_id})");
             if !member_ids.is_empty() {
                 println!("  members: {}", member_ids.len());
             }
@@ -56,14 +56,14 @@ pub fn run(action: &str, name: Option<String>, repos: Vec<String>) -> Result<()>
                 .groups
                 .iter_mut()
                 .find(|g| g.id == group_id || g.name == name)
-                .ok_or_else(|| anyhow::anyhow!("Group not found: {}", name))?;
+                .ok_or_else(|| anyhow::anyhow!("Group not found: {name}"))?;
 
             for repo_id in repo_ids {
-                if !group.members.contains(&repo_id) {
+                if group.members.contains(&repo_id) {
+                    println!("{} already in {}", repo_id, group.name);
+                } else {
                     group.members.push(repo_id.clone());
                     println!("Added {} to {}", repo_id, group.name);
-                } else {
-                    println!("{} already in {}", repo_id, group.name);
                 }
             }
 
@@ -85,7 +85,7 @@ pub fn run(action: &str, name: Option<String>, repos: Vec<String>) -> Result<()>
                 .groups
                 .iter_mut()
                 .find(|g| g.id == group_id || g.name == name)
-                .ok_or_else(|| anyhow::anyhow!("Group not found: {}", name))?;
+                .ok_or_else(|| anyhow::anyhow!("Group not found: {name}"))?;
 
             for repo_id in repo_ids {
                 let before = group.members.len();
@@ -112,9 +112,9 @@ pub fn run(action: &str, name: Option<String>, repos: Vec<String>) -> Result<()>
 
             if graph.store.groups.len() < before {
                 graph.save(&data_dir)?;
-                println!("Deleted group: {}", name);
+                println!("Deleted group: {name}");
             } else {
-                println!("Group not found: {}", name);
+                println!("Group not found: {name}");
             }
         }
 
@@ -132,7 +132,7 @@ pub fn run(action: &str, name: Option<String>, repos: Vec<String>) -> Result<()>
                         .get_repo(member)
                         .map(|r| r.name.as_str())
                         .unwrap_or(member);
-                    println!("    - {}", repo_name);
+                    println!("    - {repo_name}");
                 }
             }
         }
@@ -146,12 +146,12 @@ pub fn run(action: &str, name: Option<String>, repos: Vec<String>) -> Result<()>
                 .groups
                 .iter()
                 .find(|g| g.id == group_id || g.name == name)
-                .ok_or_else(|| anyhow::anyhow!("Group not found: {}", name))?;
+                .ok_or_else(|| anyhow::anyhow!("Group not found: {name}"))?;
 
             println!("Group: {}", group.name);
             println!("  id: {}", group.id);
             if let Some(desc) = &group.description {
-                println!("  description: {}", desc);
+                println!("  description: {desc}");
             }
             println!("  members ({}):", group.members.len());
             for member in &group.members {
@@ -159,15 +159,14 @@ pub fn run(action: &str, name: Option<String>, repos: Vec<String>) -> Result<()>
                 if let Some(r) = repo {
                     println!("    {} [{}]", r.name, r.id);
                 } else {
-                    println!("    {} (not found)", member);
+                    println!("    {member} (not found)");
                 }
             }
         }
 
         other => {
             anyhow::bail!(
-                "Unknown action: {}. Valid: create, add, remove, delete, list, show",
-                other
+                "Unknown action: {other}. Valid: create, add, remove, delete, list, show"
             );
         }
     }
@@ -191,7 +190,7 @@ fn resolve_repo_id(graph: &EcosystemGraph, name_or_id: &str) -> Result<String> {
         if graph.get_repo(name_or_id).is_some() {
             return Ok(name_or_id.to_string());
         }
-        anyhow::bail!("Repo not found: {}", name_or_id);
+        anyhow::bail!("Repo not found: {name_or_id}");
     }
 
     let matches: Vec<_> = graph
@@ -201,10 +200,10 @@ fn resolve_repo_id(graph: &EcosystemGraph, name_or_id: &str) -> Result<String> {
         .collect();
 
     match matches.len() {
-        0 => anyhow::bail!("No repo found: {}", name_or_id),
+        0 => anyhow::bail!("No repo found: {name_or_id}"),
         1 => Ok(matches[0].id.clone()),
         _ => {
-            eprintln!("Multiple repos match '{}':", name_or_id);
+            eprintln!("Multiple repos match '{name_or_id}':");
             for r in &matches {
                 eprintln!("  {} ({})", r.name, r.id);
             }
@@ -220,12 +219,14 @@ fn get_data_dir() -> Result<PathBuf> {
     }
 
     let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join(".reposystem")
-        });
+        .map_or_else(
+            || {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join(".reposystem")
+            },
+            |dirs| dirs.data_dir().to_path_buf(),
+        );
 
     Ok(data_dir)
 }

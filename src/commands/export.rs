@@ -14,19 +14,20 @@ use tracing::info;
 pub enum ExportFormat {
     /// Graphviz DOT format
     Dot,
-    /// JSON format (GraphStore only)
+    /// JSON format (`GraphStore` only)
     Json,
     /// Unified estate-export envelope (all stores + estates + seams).
     /// This is what the front-ends (web/GUI/TUI) consume.
     EstateJson,
-    /// YAML format (GraphStore only)
+    /// YAML format (`GraphStore` only)
     Yaml,
-    /// TOML format (GraphStore only)
+    /// TOML format (`GraphStore` only)
     Toml,
 }
 
 impl ExportFormat {
     /// Parse format from string
+    #[must_use]
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "dot" | "graphviz" => Some(Self::Dot),
@@ -39,6 +40,7 @@ impl ExportFormat {
     }
 
     /// Get file extension for format
+    #[must_use]
     pub fn extension(&self) -> &'static str {
         match self {
             Self::Dot => "dot",
@@ -60,8 +62,7 @@ pub fn run(
 
     let export_format = ExportFormat::from_str(format).ok_or_else(|| {
         anyhow::anyhow!(
-            "Unknown export format: {}. Supported: dot, json, estate-json, yaml, toml",
-            format
+            "Unknown export format: {format}. Supported: dot, json, estate-json, yaml, toml"
         )
     })?;
 
@@ -98,18 +99,15 @@ pub fn run(
     };
 
     // Write output
-    match output {
-        Some(path) => {
-            fs::write(&path, &content)
-                .with_context(|| format!("Failed to write to {}", path.display()))?;
-            println!("Exported to {}", path.display());
-        }
-        None => {
-            // Write to stdout
-            let mut stdout = std::io::stdout().lock();
-            stdout.write_all(content.as_bytes())?;
-            stdout.write_all(b"\n")?;
-        }
+    if let Some(path) = output {
+        fs::write(&path, &content)
+            .with_context(|| format!("Failed to write to {}", path.display()))?;
+        println!("Exported to {}", path.display());
+    } else {
+        // Write to stdout
+        let mut stdout = std::io::stdout().lock();
+        stdout.write_all(content.as_bytes())?;
+        stdout.write_all(b"\n")?;
     }
 
     Ok(())

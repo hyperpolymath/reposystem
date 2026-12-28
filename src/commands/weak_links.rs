@@ -29,13 +29,12 @@ pub fn run(aspect: Option<String>, severity: Option<String>) -> Result<()> {
         .with_context(|| format!("Failed to load graph from {}", data_dir.display()))?;
 
     let min_severity: u8 = match severity.as_deref() {
-        Some("low") | Some("1") => 1,
-        Some("medium") | Some("2") => 2,
-        Some("high") | Some("3") => 3,
-        Some(other) => anyhow::bail!(
-            "Unknown severity: {}. Valid: low, medium, high (or 1-3)",
-            other
-        ),
+        Some("low" | "1") => 1,
+        Some("medium" | "2") => 2,
+        Some("high" | "3") => 3,
+        Some(other) => {
+            anyhow::bail!("Unknown severity: {other}. Valid: low, medium, high (or 1-3)")
+        }
         None => 1, // Show all by default
     };
 
@@ -62,8 +61,7 @@ pub fn run(aspect: Option<String>, severity: Option<String>) -> Result<()> {
         let target_name = if annotation.target.starts_with("repo:") {
             graph
                 .get_repo(&annotation.target)
-                .map(|r| r.name.clone())
-                .unwrap_or_else(|| annotation.target.clone())
+                .map_or_else(|| annotation.target.clone(), |r| r.name.clone())
         } else if annotation.target.starts_with("edge:") {
             // Find edge and format as "from -> to"
             graph
@@ -71,18 +69,20 @@ pub fn run(aspect: Option<String>, severity: Option<String>) -> Result<()> {
                 .edges
                 .iter()
                 .find(|e| e.id == annotation.target)
-                .map(|e| {
-                    let from_name = graph
-                        .get_repo(&e.from)
-                        .map(|r| r.name.as_str())
-                        .unwrap_or(&e.from);
-                    let to_name = graph
-                        .get_repo(&e.to)
-                        .map(|r| r.name.as_str())
-                        .unwrap_or(&e.to);
-                    format!("{} -> {}", from_name, to_name)
-                })
-                .unwrap_or_else(|| annotation.target.clone())
+                .map_or_else(
+                    || annotation.target.clone(),
+                    |e| {
+                        let from_name = graph
+                            .get_repo(&e.from)
+                            .map(|r| r.name.as_str())
+                            .unwrap_or(&e.from);
+                        let to_name = graph
+                            .get_repo(&e.to)
+                            .map(|r| r.name.as_str())
+                            .unwrap_or(&e.to);
+                        format!("{from_name} -> {to_name}")
+                    },
+                )
         } else {
             annotation.target.clone()
         };
@@ -92,8 +92,10 @@ pub fn run(aspect: Option<String>, severity: Option<String>) -> Result<()> {
             .aspects
             .iter()
             .find(|a| a.id == annotation.aspect_id)
-            .map(|a| a.name.clone())
-            .unwrap_or_else(|| annotation.aspect_id.replace("aspect:", ""));
+            .map_or_else(
+                || annotation.aspect_id.replace("aspect:", ""),
+                |a| a.name.clone(),
+            );
 
         weak_links.push(WeakLink {
             target_id: annotation.target.clone(),
@@ -123,8 +125,7 @@ pub fn run(aspect: Option<String>, severity: Option<String>) -> Result<()> {
             if !has_reliability_strength {
                 let repo_name = graph
                     .get_repo(repo_id)
-                    .map(|r| r.name.clone())
-                    .unwrap_or_else(|| repo_id.to_string());
+                    .map_or_else(|| repo_id.to_string(), |r| r.name.clone());
 
                 // Check if not already in weak_links
                 if !weak_links
@@ -134,7 +135,7 @@ pub fn run(aspect: Option<String>, severity: Option<String>) -> Result<()> {
                     weak_links.push(WeakLink {
                         target_id: repo_id.to_string(),
                         target_name: repo_name,
-                        reason: format!("Single point of failure: {} repos depend on this", count),
+                        reason: format!("Single point of failure: {count} repos depend on this"),
                         severity: if count >= 5 { 3 } else { 2 },
                         aspect: "Reliability".into(),
                     });
@@ -157,7 +158,7 @@ pub fn run(aspect: Option<String>, severity: Option<String>) -> Result<()> {
 
             weak_links.push(WeakLink {
                 target_id: edge.id.clone(),
-                target_name: format!("{} -> {}", from_name, to_name),
+                target_name: format!("{from_name} -> {to_name}"),
                 reason: "Edge has no evidence".into(),
                 severity: 1,
                 aspect: "Maintainability".into(),
@@ -207,12 +208,14 @@ fn get_data_dir() -> Result<PathBuf> {
     }
 
     let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join(".reposystem")
-        });
+        .map_or_else(
+            || {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join(".reposystem")
+            },
+            |dirs| dirs.data_dir().to_path_buf(),
+        );
 
     Ok(data_dir)
 }

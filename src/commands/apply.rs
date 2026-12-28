@@ -31,10 +31,7 @@ pub fn run(action: &str, plan_name: Option<String>, args: ApplyArgs) -> Result<(
         "undo" | "rollback" => run_undo(&data_dir, plan_name, args),
         "status" | "audit" | "log" => run_audit_log(&data_dir, plan_name),
         _ => {
-            bail!(
-                "Unknown apply action: {}. Use apply, undo, or status",
-                action
-            );
+            bail!("Unknown apply action: {action}. Use apply, undo, or status");
         }
     }
 }
@@ -52,7 +49,7 @@ fn run_apply(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Res
         .iter()
         .find(|p| p.id == plan_id || p.name == plan_id)
         .cloned()
-        .ok_or_else(|| anyhow!("Plan not found: {}", plan_id))?;
+        .ok_or_else(|| anyhow!("Plan not found: {plan_id}"))?;
 
     if plan.status == PlanStatus::Applied {
         return Err(anyhow!("Plan has already been applied"));
@@ -130,7 +127,7 @@ fn run_apply(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Res
             match rollback_result {
                 Ok(rollback_id) => (ApplyResult::RolledBack, true, Some(rollback_id)),
                 Err(e) => {
-                    notes.push(format!("Rollback failed: {}", e));
+                    notes.push(format!("Rollback failed: {e}"));
                     (ApplyResult::Failure, true, None)
                 }
             }
@@ -207,7 +204,7 @@ fn run_apply(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Res
         ApplyResult::RolledBack => {
             println!("Plan was rolled back due to failure");
             if let Some(ref rb_id) = rollback_plan_id {
-                println!("Rollback plan ID: {}", rb_id);
+                println!("Rollback plan ID: {rb_id}");
             }
         }
     }
@@ -228,7 +225,7 @@ fn run_undo(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Resu
         .iter()
         .find(|p| p.id == plan_id || p.name == plan_id)
         .cloned()
-        .ok_or_else(|| anyhow!("Plan not found: {}", plan_id))?;
+        .ok_or_else(|| anyhow!("Plan not found: {plan_id}"))?;
 
     if plan.status != PlanStatus::Applied {
         return Err(anyhow!("Plan has not been applied, cannot undo"));
@@ -239,7 +236,7 @@ fn run_undo(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Resu
         .operations
         .iter()
         .rev()
-        .filter_map(|op| reverse_operation(op))
+        .filter_map(reverse_operation)
         .collect();
 
     if args.dry_run {
@@ -372,15 +369,12 @@ fn run_audit_log(data_dir: &Path, plan_name: Option<String>) -> Result<()> {
 
         let success_count = entry.op_results.iter().filter(|r| r.success).count();
         let fail_count = entry.op_results.len() - success_count;
-        println!(
-            "Operations: {} succeeded, {} failed",
-            success_count, fail_count
-        );
+        println!("Operations: {success_count} succeeded, {fail_count} failed");
 
         if entry.auto_rollback_triggered {
             println!("Auto-rollback: triggered");
             if let Some(ref rb_id) = entry.rollback_plan_id {
-                println!("Rollback plan: {}", rb_id);
+                println!("Rollback plan: {rb_id}");
             }
         }
 
@@ -391,7 +385,7 @@ fn run_audit_log(data_dir: &Path, plan_name: Option<String>) -> Result<()> {
         if !entry.notes.is_empty() {
             println!("Notes:");
             for note in &entry.notes {
-                println!("  - {}", note);
+                println!("  - {note}");
             }
         }
 
@@ -439,7 +433,7 @@ fn try_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
                 .providers
                 .iter()
                 .find(|p| p.id == *to_provider_id)
-                .ok_or_else(|| anyhow!("Provider not found: {}", to_provider_id))?;
+                .ok_or_else(|| anyhow!("Provider not found: {to_provider_id}"))?;
 
             // Check compatibility
             let slot = graph
@@ -447,7 +441,7 @@ fn try_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
                 .slots
                 .iter()
                 .find(|s| s.id == *slot_id)
-                .ok_or_else(|| anyhow!("Slot not found: {}", slot_id))?;
+                .ok_or_else(|| anyhow!("Slot not found: {slot_id}"))?;
 
             // Version compatibility check
             if slot.interface_version != provider.interface_version {
@@ -462,8 +456,7 @@ fn try_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
             for cap in &slot.required_capabilities {
                 if !provider.capabilities.contains(cap) {
                     return Err(anyhow!(
-                        "Missing capability: provider lacks required '{}'",
-                        cap
+                        "Missing capability: provider lacks required '{cap}'"
                     ));
                 }
             }
@@ -472,9 +465,9 @@ fn try_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
                 kind: "SlotBinding".into(),
                 id: format!(
                     "binding:{}:{}:{}",
-                    slot_id.split(':').last().unwrap_or("slot"),
-                    consumer_id.split(':').last().unwrap_or("consumer"),
-                    to_provider_id.split(':').last().unwrap_or("provider")
+                    slot_id.split(':').next_back().unwrap_or("slot"),
+                    consumer_id.split(':').next_back().unwrap_or("consumer"),
+                    to_provider_id.split(':').next_back().unwrap_or("provider")
                 ),
                 slot_id: slot_id.clone(),
                 consumer_id: consumer_id.clone(),
@@ -507,9 +500,9 @@ fn try_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
                 kind: "SlotBinding".into(),
                 id: format!(
                     "binding:{}:{}:{}",
-                    slot_id.split(':').last().unwrap_or("slot"),
-                    consumer_id.split(':').last().unwrap_or("consumer"),
-                    provider_id.split(':').last().unwrap_or("provider")
+                    slot_id.split(':').next_back().unwrap_or("slot"),
+                    consumer_id.split(':').next_back().unwrap_or("consumer"),
+                    provider_id.split(':').next_back().unwrap_or("provider")
                 ),
                 slot_id: slot_id.clone(),
                 consumer_id: consumer_id.clone(),
@@ -555,10 +548,7 @@ fn try_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
         } => {
             // File changes are recorded but not executed automatically
             // This is a safety measure - actual file operations should be done manually
-            println!(
-                "       [FILE] {:?} {} in {}",
-                change_type, file_path, repo_id
-            );
+            println!("       [FILE] {change_type:?} {file_path} in {repo_id}");
             println!("       Note: File changes require manual execution");
             Ok(())
         }
@@ -583,7 +573,7 @@ fn reverse_operation(op: &PlanOp) -> Option<PlanOp> {
             from_provider_id: to_provider_id.clone(), // Swap
             to_provider_id: from_provider_id.clone(), // Swap
             risk: *risk,
-            reason: format!("Rollback: {}", reason),
+            reason: format!("Rollback: {reason}"),
         }),
         PlanOp::CreateBinding {
             consumer_id,
@@ -594,15 +584,15 @@ fn reverse_operation(op: &PlanOp) -> Option<PlanOp> {
         } => Some(PlanOp::RemoveBinding {
             binding_id: format!(
                 "binding:{}:{}:{}",
-                slot_id.split(':').last().unwrap_or("slot"),
-                consumer_id.split(':').last().unwrap_or("consumer"),
-                provider_id.split(':').last().unwrap_or("provider")
+                slot_id.split(':').next_back().unwrap_or("slot"),
+                consumer_id.split(':').next_back().unwrap_or("consumer"),
+                provider_id.split(':').next_back().unwrap_or("provider")
             ),
             consumer_id: consumer_id.clone(),
             slot_id: slot_id.clone(),
             provider_id: provider_id.clone(),
             risk: *risk,
-            reason: format!("Rollback: {}", reason),
+            reason: format!("Rollback: {reason}"),
         }),
         PlanOp::RemoveBinding {
             binding_id: _,
@@ -616,7 +606,7 @@ fn reverse_operation(op: &PlanOp) -> Option<PlanOp> {
             slot_id: slot_id.clone(),
             provider_id: provider_id.clone(),
             risk: *risk,
-            reason: format!("Rollback: {}", reason),
+            reason: format!("Rollback: {reason}"),
         }),
         PlanOp::GraphChange {
             change,
@@ -627,7 +617,7 @@ fn reverse_operation(op: &PlanOp) -> Option<PlanOp> {
             change: undo.clone(),
             undo: change.clone(),
             risk: *risk,
-            reason: format!("Rollback: {}", reason),
+            reason: format!("Rollback: {reason}"),
         }),
         PlanOp::FileChange { .. } => {
             // File changes can't be automatically reversed
@@ -645,7 +635,7 @@ fn execute_rollback(
     let rollback_ops: Vec<PlanOp> = plan.operations[..failed_index]
         .iter()
         .rev()
-        .filter_map(|op| reverse_operation(op))
+        .filter_map(reverse_operation)
         .collect();
 
     let rollback_id = format!("rollback:{}:{}", plan.id, Utc::now().timestamp());
@@ -660,8 +650,8 @@ fn execute_rollback(
             rollback_ops.len(),
             op.description()
         );
-        if let Err(e) = execute_operation(graph, &op) {
-            println!("       ROLLBACK FAILED: {}", e);
+        if let Err(e) = execute_operation(graph, op) {
+            println!("       ROLLBACK FAILED: {e}");
             return Err(anyhow!("Rollback failed at step {}: {}", i + 1, e));
         }
         println!("       OK");

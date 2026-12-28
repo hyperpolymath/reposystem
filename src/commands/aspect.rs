@@ -37,14 +37,14 @@ pub fn run(
                 .find(|a| a.target == target_id && a.aspect_id == aspect_id)
             {
                 *existing = annotation;
-                println!("Updated annotation on {} for {}", target_id, aspect_name);
+                println!("Updated annotation on {target_id} for {aspect_name}");
             } else {
                 graph.aspects.annotations.push(annotation);
-                println!("Added {} annotation to {}", aspect_name, target_id);
+                println!("Added {aspect_name} annotation to {target_id}");
             }
 
-            println!("  weight: {}/3", weight);
-            println!("  polarity: {:?}", polarity);
+            println!("  weight: {weight}/3");
+            println!("  polarity: {polarity:?}");
 
             graph.save(&data_dir)?;
         }
@@ -64,9 +64,9 @@ pub fn run(
 
             if graph.aspects.annotations.len() < before {
                 graph.save(&data_dir)?;
-                println!("Removed {} annotation from {}", aspect_name, target_id);
+                println!("Removed {aspect_name} annotation from {target_id}");
             } else {
-                println!("No {} annotation found on {}", aspect_name, target_id);
+                println!("No {aspect_name} annotation found on {target_id}");
             }
         }
 
@@ -99,11 +99,11 @@ pub fn run(
                 .collect();
 
             if annotations.is_empty() {
-                println!("No annotations on {}", target_id);
+                println!("No annotations on {target_id}");
                 return Ok(());
             }
 
-            println!("Annotations on {}:", target_id);
+            println!("Annotations on {target_id}:");
             for ann in annotations {
                 let aspect_name = graph
                     .aspects
@@ -131,7 +131,7 @@ pub fn run(
                 .collect();
 
             if annotations.is_empty() {
-                println!("No {} annotations found", aspect_name);
+                println!("No {aspect_name} annotations found");
                 return Ok(());
             }
 
@@ -140,8 +140,7 @@ pub fn run(
                 let target_name = if ann.target.starts_with("repo:") {
                     graph
                         .get_repo(&ann.target)
-                        .map(|r| r.name.clone())
-                        .unwrap_or_else(|| ann.target.clone())
+                        .map_or_else(|| ann.target.clone(), |r| r.name.clone())
                 } else {
                     ann.target.clone()
                 };
@@ -160,10 +159,7 @@ pub fn run(
         }
 
         other => {
-            anyhow::bail!(
-                "Unknown action: {}. Valid: tag, remove, list, show, filter",
-                other
-            );
+            anyhow::bail!("Unknown action: {other}. Valid: tag, remove, list, show, filter");
         }
     }
 
@@ -196,10 +192,7 @@ pub(crate) fn build_annotation(
         "risk" | "weakness" | "concern" => Polarity::Risk,
         "strength" | "positive" => Polarity::Strength,
         "neutral" | "observation" => Polarity::Neutral,
-        other => anyhow::bail!(
-            "Unknown polarity: {}. Valid: risk, strength, neutral",
-            other
-        ),
+        other => anyhow::bail!("Unknown polarity: {other}. Valid: risk, strength, neutral"),
     };
     let evidence = args.evidence.into_iter().map(|reference| Evidence {
         evidence_type: "manual".into(),
@@ -237,10 +230,10 @@ pub(crate) fn resolve_target(graph: &EcosystemGraph, target: &str) -> Result<Str
     let matches: Vec<_> = graph.repos().iter().filter(|r| r.name == target).collect();
 
     match matches.len() {
-        0 => anyhow::bail!("No repo found: {}", target),
+        0 => anyhow::bail!("No repo found: {target}"),
         1 => Ok(matches[0].id.clone()),
         _ => {
-            eprintln!("Multiple repos match '{}':", target);
+            eprintln!("Multiple repos match '{target}':");
             for r in &matches {
                 eprintln!("  {} ({})", r.name, r.id);
             }
@@ -265,12 +258,14 @@ fn get_data_dir() -> Result<PathBuf> {
     }
 
     let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join(".reposystem")
-        });
+        .map_or_else(
+            || {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join(".reposystem")
+            },
+            |dirs| dirs.data_dir().to_path_buf(),
+        );
 
     Ok(data_dir)
 }

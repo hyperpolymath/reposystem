@@ -69,7 +69,7 @@ fn test_unicode_in_repo_metadata() {
 
     for (owner, name) in unicode_names {
         let id = Repo::forge_id(Forge::GitHub, owner, name);
-        assert!(id.len() > 0, "Should handle unicode: {}:{}", owner, name);
+        assert!(!id.is_empty(), "Should handle unicode: {}:{}", owner, name);
     }
 }
 
@@ -125,8 +125,8 @@ fn test_graph_handles_duplicate_repos() {
         local_path: None,
     };
 
-    let _result1 = graph.add_repo(repo.clone());
-    let _result2 = graph.add_repo(repo);
+    graph.add_repo(repo.clone());
+    graph.add_repo(repo);
 
     // Graph should either accept both (with result2 being a no-op/update)
     // or second should fail gracefully
@@ -222,7 +222,7 @@ fn test_large_graph_construction_bounded_time() {
             },
             local_path: None,
         };
-        let _ = graph.add_repo(repo);
+        graph.add_repo(repo);
     }
 
     let elapsed = start.elapsed();
@@ -256,7 +256,7 @@ fn test_large_graph_export_bounded_time() {
             },
             local_path: None,
         };
-        let _ = graph.add_repo(repo);
+        graph.add_repo(repo);
     }
 
     let start = Instant::now();
@@ -293,7 +293,7 @@ fn test_query_operations_are_fast() {
             },
             local_path: None,
         };
-        let _ = graph.add_repo(repo);
+        graph.add_repo(repo);
     }
 
     let start = Instant::now();
@@ -338,7 +338,7 @@ fn test_graph_state_consistency_after_operations() {
             },
             local_path: None,
         };
-        let _ = graph.add_repo(repo);
+        graph.add_repo(repo);
     }
 
     let initial_repo_count = graph.node_count();

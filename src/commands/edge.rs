@@ -2,40 +2,42 @@
 // SPDX-FileCopyrightText: 2025 Jonathan D.A. Jewell
 //! Edge management commands - create and remove relationships between repos
 
+use super::load_graph;
 use crate::graph::EcosystemGraph;
 use crate::types::{Channel, Edge, EdgeMeta, Evidence, RelationType};
 use anyhow::{Context, Result};
 use chrono::Utc;
-use std::path::PathBuf;
 
 /// Run edge command
+///
+/// # Errors
+/// Returns an error if the action or its arguments are not valid, or if the
+/// graph cannot be loaded or saved.
 pub fn run(
     action: &str,
-    from: Option<String>,
-    to: Option<String>,
-    rel: Option<String>,
-    channel: Option<String>,
-    label: Option<String>,
-    evidence: Option<String>,
+    from: Option<&str>,
+    to: Option<&str>,
+    rel: Option<&str>,
+    channel: Option<&str>,
+    label: Option<&str>,
+    evidence: Option<&str>,
 ) -> Result<()> {
-    let data_dir = get_data_dir()?;
-    let mut graph = EcosystemGraph::load(&data_dir)
-        .with_context(|| format!("Failed to load graph from {}", data_dir.display()))?;
+    let (data_dir, mut graph) = load_graph()?;
 
     match action {
         "add" | "create" => {
-            let from = from.ok_or_else(|| anyhow::anyhow!("--from is required"))?;
-            let to = to.ok_or_else(|| anyhow::anyhow!("--to is required"))?;
+            let from = from.context("--from is required")?;
+            let to = to.context("--to is required")?;
 
             let edge = build_edge(
                 &graph,
                 EdgeSpec {
-                    from: &from,
-                    to: &to,
-                    rel: rel.as_deref(),
-                    channel: channel.as_deref(),
-                    label: label.as_deref(),
-                    evidence: evidence.as_deref(),
+                    from,
+                    to,
+                    rel,
+                    channel,
+                    label,
+                    evidence,
                 },
             )?;
             let (edge_id, from_id, to_id) = (edge.id.clone(), edge.from.clone(), edge.to.clone());
@@ -51,11 +53,11 @@ pub fn run(
         }
 
         "remove" | "delete" | "rm" => {
-            let from = from.ok_or_else(|| anyhow::anyhow!("--from is required"))?;
-            let to = to.ok_or_else(|| anyhow::anyhow!("--to is required"))?;
+            let from = from.context("--from is required")?;
+            let to = to.context("--to is required")?;
 
-            let from_id = resolve_repo_id(&graph, &from)?;
-            let to_id = resolve_repo_id(&graph, &to)?;
+            let from_id = resolve_repo_id(&graph, from)?;
+            let to_id = resolve_repo_id(&graph, to)?;
 
             // Find and remove matching edges
             let initial_count = graph.store.edges.len();
@@ -81,14 +83,8 @@ pub fn run(
 
             println!("Edges ({}):", graph.store.edges.len());
             for edge in &graph.store.edges {
-                let from_name = graph
-                    .get_repo(&edge.from)
-                    .map(|r| r.name.as_str())
-                    .unwrap_or(&edge.from);
-                let to_name = graph
-                    .get_repo(&edge.to)
-                    .map(|r| r.name.as_str())
-                    .unwrap_or(&edge.to);
+                let from_name = graph.repo_name(&edge.from);
+                let to_name = graph.repo_name(&edge.to);
                 let label = edge.label.as_deref().unwrap_or("");
                 println!(
                     "  {} --[{:?}/{}]--> {}",
@@ -191,23 +187,4 @@ pub(crate) fn resolve_repo_id(graph: &EcosystemGraph, name_or_id: &str) -> Resul
             anyhow::bail!("Ambiguous repo name. Use full ID.");
         }
     }
-}
-
-/// Get the data directory
-fn get_data_dir() -> Result<PathBuf> {
-    if let Ok(dir) = std::env::var("REPOSYSTEM_DATA_DIR") {
-        return Ok(PathBuf::from(dir));
-    }
-
-    let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map_or_else(
-            || {
-                std::env::current_dir()
-                    .unwrap_or_else(|_| PathBuf::from("."))
-                    .join(".reposystem")
-            },
-            |dirs| dirs.data_dir().to_path_buf(),
-        );
-
-    Ok(data_dir)
 }

@@ -28,7 +28,7 @@ pub enum ExportFormat {
 impl ExportFormat {
     /// Parse format from string
     #[must_use]
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "dot" | "graphviz" => Some(Self::Dot),
             "json" => Some(Self::Json),
@@ -52,15 +52,19 @@ impl ExportFormat {
 }
 
 /// Run the export command
+///
+/// # Errors
+/// Returns an error if the format, scenario or aspect is unknown, or if the
+/// graph cannot be loaded or the output cannot be written.
 pub fn run(
     format: &str,
     output: Option<PathBuf>,
-    aspect: Option<String>,
+    aspect: Option<&str>,
     scenario: Option<&str>,
 ) -> Result<()> {
     info!("Exporting to {}", format);
 
-    let export_format = ExportFormat::from_str(format).ok_or_else(|| {
+    let export_format = ExportFormat::parse(format).ok_or_else(|| {
         anyhow::anyhow!(
             "Unknown export format: {format}. Supported: dot, json, estate-json, yaml, toml"
         )
@@ -81,7 +85,7 @@ pub fn run(
     }
 
     // Apply aspect filter if specified
-    if let Some(ref aspect_name) = aspect {
+    if let Some(aspect_name) = aspect {
         info!("Filtering by aspect: {}", aspect_name);
         graph = graph.filter_by_aspect(aspect_name)?;
         if graph.is_empty() {

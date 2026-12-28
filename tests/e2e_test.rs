@@ -291,15 +291,9 @@ fn test_malformed_config_error() {
         .output()
         .expect("Failed to run with bad config");
 
-    // Either should fail or silently ignore malformed config (depending on implementation)
-    // The key is it shouldn't crash
-    let _stderr = String::from_utf8_lossy(&output.stderr);
-    // Just verify command ran without panic
-    assert!(
-        true,
-        "Command should complete without panic (exit status: {})",
-        output.status
-    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("bad.toml"), "{stderr}");
 }
 
 #[test]
@@ -312,15 +306,9 @@ fn test_missing_config_file() {
         .output()
         .expect("Failed to run with missing config");
 
-    // Should either fail or succeed depending on whether config is required
-    // The key is it shouldn't crash or panic
-    let _stderr = String::from_utf8_lossy(&output.stderr);
-    // Just verify command ran
-    assert!(
-        true,
-        "Command should complete without panic (exit status: {})",
-        output.status
-    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("Config file not found"), "{stderr}");
 }
 
 // =============================================================================

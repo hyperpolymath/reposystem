@@ -9,11 +9,12 @@
 //! - Repository ID generation
 
 use chrono::Utc;
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{criterion_group, criterion_main, Criterion};
 use reposystem::graph::EcosystemGraph;
 use reposystem::types::{
     Channel, Edge, EdgeMeta, Forge, ImportMeta, RelationType, Repo, Visibility,
 };
+use std::hint::black_box;
 
 // =============================================================================
 // Helper Functions

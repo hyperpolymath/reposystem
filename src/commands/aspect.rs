@@ -2,168 +2,172 @@
 // SPDX-FileCopyrightText: 2025 Jonathan D.A. Jewell
 //! Aspect tagging commands - annotate repos and edges with aspect weights
 
+use super::load_graph;
 use crate::graph::EcosystemGraph;
 use crate::types::{AnnotationSource, AspectAnnotation, Evidence, Polarity};
 use anyhow::{Context, Result};
 use chrono::Utc;
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
+use std::path::Path;
 
 /// Run aspect command
+///
+/// # Errors
+/// Returns an error if the action or its arguments are not valid, or if the
+/// graph cannot be loaded or saved.
 pub fn run(
     action: &str,
-    target: Option<String>,
-    aspect: Option<String>,
+    target: Option<&str>,
+    aspect: Option<&str>,
     args: AspectArgs,
 ) -> Result<()> {
-    let data_dir = get_data_dir()?;
-    let mut graph = EcosystemGraph::load(&data_dir)
-        .with_context(|| format!("Failed to load graph from {}", data_dir.display()))?;
+    let (data_dir, mut graph) = load_graph()?;
+    let target = || target.context("--target is required");
+    let required_aspect = || aspect.context("--aspect is required");
 
     match action {
-        "tag" | "add" => {
-            let target = target.ok_or_else(|| anyhow::anyhow!("--target is required"))?;
-            let aspect_name = aspect.ok_or_else(|| anyhow::anyhow!("--aspect is required"))?;
-
-            let annotation = build_annotation(&graph, &target, &aspect_name, args)?;
-            let (weight, polarity) = (annotation.weight, annotation.polarity);
-            let (target_id, aspect_id) = (annotation.target.clone(), annotation.aspect_id.clone());
-
-            // Check if annotation already exists, update if so
-            if let Some(existing) = graph
-                .aspects
-                .annotations
-                .iter_mut()
-                .find(|a| a.target == target_id && a.aspect_id == aspect_id)
-            {
-                *existing = annotation;
-                println!("Updated annotation on {target_id} for {aspect_name}");
-            } else {
-                graph.aspects.annotations.push(annotation);
-                println!("Added {aspect_name} annotation to {target_id}");
-            }
-
-            println!("  weight: {weight}/3");
-            println!("  polarity: {polarity:?}");
-
-            graph.save(&data_dir)?;
-        }
-
-        "remove" | "rm" => {
-            let target = target.ok_or_else(|| anyhow::anyhow!("--target is required"))?;
-            let aspect_name = aspect.ok_or_else(|| anyhow::anyhow!("--aspect is required"))?;
-
-            let target_id = resolve_target(&graph, &target)?;
-            let aspect_id = format!("aspect:{}", aspect_name.to_lowercase());
-
-            let before = graph.aspects.annotations.len();
-            graph
-                .aspects
-                .annotations
-                .retain(|a| !(a.target == target_id && a.aspect_id == aspect_id));
-
-            if graph.aspects.annotations.len() < before {
-                graph.save(&data_dir)?;
-                println!("Removed {aspect_name} annotation from {target_id}");
-            } else {
-                println!("No {aspect_name} annotation found on {target_id}");
-            }
-        }
-
+        "tag" | "add" => tag(&mut graph, &data_dir, target()?, required_aspect()?, args),
+        "remove" | "rm" => remove(&mut graph, &data_dir, target()?, required_aspect()?),
         "list" | "ls" => {
-            // List available aspects
-            println!("Available aspects:");
-            for aspect in &graph.aspects.aspects {
-                let count = graph
-                    .aspects
-                    .annotations
-                    .iter()
-                    .filter(|a| a.aspect_id == aspect.id)
-                    .count();
-                println!(
-                    "  {} - {} ({} annotations)",
-                    aspect.name, aspect.description, count
-                );
-            }
+            list(&graph);
+            Ok(())
         }
-
-        "show" => {
-            let target = target.ok_or_else(|| anyhow::anyhow!("--target is required"))?;
-            let target_id = resolve_target(&graph, &target)?;
-
-            let annotations: Vec<_> = graph
-                .aspects
-                .annotations
-                .iter()
-                .filter(|a| a.target == target_id)
-                .collect();
-
-            if annotations.is_empty() {
-                println!("No annotations on {target_id}");
-                return Ok(());
-            }
-
-            println!("Annotations on {target_id}:");
-            for ann in annotations {
-                let aspect_name = graph
-                    .aspects
-                    .aspects
-                    .iter()
-                    .find(|a| a.id == ann.aspect_id)
-                    .map(|a| a.name.as_str())
-                    .unwrap_or(&ann.aspect_id);
-
-                println!("  {} [{}/3, {:?}]", aspect_name, ann.weight, ann.polarity);
-                println!("    reason: {}", ann.reason);
-            }
-        }
-
+        "show" => show(&graph, target()?),
         "filter" => {
-            // Filter and show repos/edges by aspect
-            let aspect_name = aspect.unwrap_or_else(|| "security".into());
-            let aspect_id = format!("aspect:{}", aspect_name.to_lowercase());
-
-            let annotations: Vec<_> = graph
-                .aspects
-                .annotations
-                .iter()
-                .filter(|a| a.aspect_id == aspect_id)
-                .collect();
-
-            if annotations.is_empty() {
-                println!("No {aspect_name} annotations found");
-                return Ok(());
-            }
-
-            println!("{} view ({} annotations):", aspect_name, annotations.len());
-            for ann in annotations {
-                let target_name = if ann.target.starts_with("repo:") {
-                    graph
-                        .get_repo(&ann.target)
-                        .map_or_else(|| ann.target.clone(), |r| r.name.clone())
-                } else {
-                    ann.target.clone()
-                };
-
-                let icon = match ann.polarity {
-                    Polarity::Risk => "⚠",
-                    Polarity::Strength => "✓",
-                    Polarity::Neutral => "○",
-                };
-
-                println!(
-                    "  {} {} [weight: {}] - {}",
-                    icon, target_name, ann.weight, ann.reason
-                );
-            }
+            filter(&graph, aspect.unwrap_or("security"));
+            Ok(())
         }
+        other => anyhow::bail!("Unknown action: {other}. Valid: tag, remove, list, show, filter"),
+    }
+}
 
-        other => {
-            anyhow::bail!("Unknown action: {other}. Valid: tag, remove, list, show, filter");
-        }
+fn tag(
+    graph: &mut EcosystemGraph,
+    data_dir: &Path,
+    target: &str,
+    aspect_name: &str,
+    args: AspectArgs,
+) -> Result<()> {
+    let annotation = build_annotation(graph, target, aspect_name, args)?;
+    let (weight, polarity) = (annotation.weight, annotation.polarity);
+    let target_id = annotation.target.clone();
+
+    // Check if annotation already exists, update if so
+    if let Some(existing) = graph
+        .aspects
+        .annotations
+        .iter_mut()
+        .find(|a| a.target == annotation.target && a.aspect_id == annotation.aspect_id)
+    {
+        *existing = annotation;
+        println!("Updated annotation on {target_id} for {aspect_name}");
+    } else {
+        graph.aspects.annotations.push(annotation);
+        println!("Added {aspect_name} annotation to {target_id}");
     }
 
+    println!("  weight: {weight}/3");
+    println!("  polarity: {polarity:?}");
+
+    graph.save(data_dir)
+}
+
+fn remove(
+    graph: &mut EcosystemGraph,
+    data_dir: &Path,
+    target: &str,
+    aspect_name: &str,
+) -> Result<()> {
+    let target_id = resolve_target(graph, target)?;
+    let aspect_id = format!("aspect:{}", aspect_name.to_lowercase());
+
+    let before = graph.aspects.annotations.len();
+    graph
+        .aspects
+        .annotations
+        .retain(|a| !(a.target == target_id && a.aspect_id == aspect_id));
+
+    if graph.aspects.annotations.len() < before {
+        graph.save(data_dir)?;
+        println!("Removed {aspect_name} annotation from {target_id}");
+    } else {
+        println!("No {aspect_name} annotation found on {target_id}");
+    }
     Ok(())
+}
+
+fn list(graph: &EcosystemGraph) {
+    println!("Available aspects:");
+    for aspect in &graph.aspects.aspects {
+        let count = graph
+            .aspects
+            .annotations
+            .iter()
+            .filter(|a| a.aspect_id == aspect.id)
+            .count();
+        println!(
+            "  {} - {} ({} annotations)",
+            aspect.name, aspect.description, count
+        );
+    }
+}
+
+fn show(graph: &EcosystemGraph, target: &str) -> Result<()> {
+    let target_id = resolve_target(graph, target)?;
+
+    let annotations: Vec<_> = graph
+        .aspects
+        .annotations
+        .iter()
+        .filter(|a| a.target == target_id)
+        .collect();
+
+    if annotations.is_empty() {
+        println!("No annotations on {target_id}");
+        return Ok(());
+    }
+
+    println!("Annotations on {target_id}:");
+    for ann in annotations {
+        let aspect_name = graph.aspect_name(&ann.aspect_id);
+        println!("  {} [{}/3, {:?}]", aspect_name, ann.weight, ann.polarity);
+        println!("    reason: {}", ann.reason);
+    }
+    Ok(())
+}
+
+/// Show the repos and edges annotated with an aspect
+fn filter(graph: &EcosystemGraph, aspect_name: &str) {
+    let aspect_id = format!("aspect:{}", aspect_name.to_lowercase());
+
+    let annotations: Vec<_> = graph
+        .aspects
+        .annotations
+        .iter()
+        .filter(|a| a.aspect_id == aspect_id)
+        .collect();
+
+    if annotations.is_empty() {
+        println!("No {aspect_name} annotations found");
+        return;
+    }
+
+    println!("{} view ({} annotations):", aspect_name, annotations.len());
+    for ann in annotations {
+        let icon = match ann.polarity {
+            Polarity::Risk => "⚠",
+            Polarity::Strength => "✓",
+            Polarity::Neutral => "○",
+        };
+
+        println!(
+            "  {} {} [weight: {}] - {}",
+            icon,
+            graph.repo_name(&ann.target),
+            ann.weight,
+            ann.reason
+        );
+    }
 }
 
 /// Additional arguments for aspect commands
@@ -249,23 +253,4 @@ fn generate_annotation_id(target: &str, aspect_id: &str) -> String {
     hasher.update(aspect_id.as_bytes());
     let hash = hex::encode(hasher.finalize());
     format!("aa:{}", &hash[..8])
-}
-
-/// Get the data directory
-fn get_data_dir() -> Result<PathBuf> {
-    if let Ok(dir) = std::env::var("REPOSYSTEM_DATA_DIR") {
-        return Ok(PathBuf::from(dir));
-    }
-
-    let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map_or_else(
-            || {
-                std::env::current_dir()
-                    .unwrap_or_else(|_| PathBuf::from("."))
-                    .join(".reposystem")
-            },
-            |dirs| dirs.data_dir().to_path_buf(),
-        );
-
-    Ok(data_dir)
 }

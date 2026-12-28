@@ -10,6 +10,7 @@ use crate::verisimdb::VeriSimDbClient;
 use anyhow::{Context, Result};
 use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -67,6 +68,9 @@ impl EcosystemGraph {
     /// This allows a fresh node to pick up state from `VeriSimDB` without needing
     /// the flat files to be present, while remaining backward-compatible when
     /// `VeriSimDB` is unavailable.
+    ///
+    /// # Errors
+    /// Returns an error if a data file exists but cannot be read or parsed.
     pub fn load(dir: &Path) -> Result<Self> {
         let vdb = VeriSimDbClient::new();
 
@@ -174,6 +178,9 @@ impl EcosystemGraph {
     /// client (custom collection routes, not the current Octad API).  `VeriSimDB`
     /// failures are logged as warnings — they do not cause `save()` to return
     /// `Err`.
+    ///
+    /// # Errors
+    /// Returns an error if the directory or a data file cannot be written.
     pub fn save(&self, dir: &Path) -> Result<()> {
         fs::create_dir_all(dir)
             .with_context(|| format!("Failed to create directory {}", dir.display()))?;
@@ -266,6 +273,10 @@ impl EcosystemGraph {
     }
 
     /// Add an edge to the graph
+    ///
+    /// # Errors
+    /// Returns an error if either end is unknown, or if the edge leaves an external
+    /// seam or reaches one by anything but a `refers-to` relation.
     pub fn add_edge(&mut self, edge: Edge) -> Result<()> {
         // Seam invariant: external seams are edge sinks, never sources, and may
         // only be reached via a `refers-to` relation.
@@ -338,6 +349,28 @@ impl EcosystemGraph {
     #[must_use]
     pub fn get_repo(&self, id: &str) -> Option<&Repo> {
         self.store.repos.iter().find(|r| r.id == id)
+    }
+
+    /// Name of a repo, or its ID if the graph does not have it
+    #[must_use]
+    pub fn repo_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.get_repo(id).map_or(id, |r| r.name.as_str())
+    }
+
+    /// Name of a provider, or its ID if the graph does not have it
+    #[must_use]
+    pub fn provider_name<'a>(&'a self, id: &'a str) -> &'a str {
+        let mut providers = self.slots.providers.iter();
+        providers
+            .find(|p| p.id == id)
+            .map_or(id, |p| p.name.as_str())
+    }
+
+    /// Name of an aspect, or its ID if the graph does not have it
+    #[must_use]
+    pub fn aspect_name<'a>(&'a self, id: &'a str) -> &'a str {
+        let mut aspects = self.aspects.aspects.iter();
+        aspects.find(|a| a.id == id).map_or(id, |a| a.name.as_str())
     }
 
     /// Get all repos
@@ -726,7 +759,7 @@ impl EcosystemGraph {
         // Add nodes
         for repo in &self.store.repos {
             let label = format!("{}\\n{}", repo.name, repo.forge.code());
-            dot.push_str(&format!("  \"{}\" [label=\"{}\"];\n", repo.id, label));
+            let _ = writeln!(dot, "  \"{}\" [label=\"{}\"];", repo.id, label);
         }
 
         dot.push('\n');
@@ -734,22 +767,24 @@ impl EcosystemGraph {
         // Add edges
         for edge in &self.store.edges {
             let label = edge.label.as_deref().unwrap_or("");
-            dot.push_str(&format!(
-                "  \"{}\" -> \"{}\" [label=\"{}\"];\n",
+            let _ = writeln!(
+                dot,
+                "  \"{}\" -> \"{}\" [label=\"{}\"];",
                 edge.from, edge.to, label
-            ));
+            );
         }
 
         // Add subgraphs for groups
         for group in &self.store.groups {
-            dot.push_str(&format!(
-                "\n  subgraph cluster_{} {{\n",
+            let _ = writeln!(
+                dot,
+                "\n  subgraph cluster_{} {{",
                 group.id.replace(':', "_")
-            ));
-            dot.push_str(&format!("    label=\"{}\";\n", group.name));
+            );
+            let _ = writeln!(dot, "    label=\"{}\";", group.name);
             dot.push_str("    style=dashed;\n");
             for member in &group.members {
-                dot.push_str(&format!("    \"{member}\";\n"));
+                let _ = writeln!(dot, "    \"{member}\";");
             }
             dot.push_str("  }\n");
         }
@@ -759,22 +794,32 @@ impl EcosystemGraph {
             dot.push_str("\n  // External seams (sinks)\n");
             for seam in &self.store.seams {
                 let label = format!("{}\\n[{}]", seam.name, seam.system);
-                dot.push_str(&format!(
-                    "  \"{}\" [label=\"{}\", shape=note, style=dashed, color=gray40, fontcolor=gray40];\n",
+                let _ = writeln!(
+                    dot,
+                    "  \"{}\" [label=\"{}\", shape=note, style=dashed, color=gray40, fontcolor=gray40];",
                     seam.id, label
-                ));
+                );
             }
         }
 
+        self.write_slots_dot(&mut dot);
+
+        dot.push_str("}\n");
+        dot
+    }
+
+    /// The slots, their providers and their bindings, as DOT
+    fn write_slots_dot(&self, dot: &mut String) {
         // Add slots as diamond nodes
         if !self.slots.slots.is_empty() {
             dot.push_str("\n  // Slots (diamond nodes)\n");
             for slot in &self.slots.slots {
                 let label = format!("{}\\n[{}]", slot.name, slot.category);
-                dot.push_str(&format!(
-                    "  \"{}\" [label=\"{}\", shape=diamond, style=filled, fillcolor=lightyellow];\n",
+                let _ = writeln!(
+                    dot,
+                    "  \"{}\" [label=\"{}\", shape=diamond, style=filled, fillcolor=lightyellow];",
                     slot.id, label
-                ));
+                );
             }
         }
 
@@ -794,21 +839,24 @@ impl EcosystemGraph {
                 } else {
                     "lightblue"
                 };
-                dot.push_str(&format!(
-                    "  \"{}\" [label=\"{}\", shape=hexagon, style=filled, fillcolor={}];\n",
+                let _ = writeln!(
+                    dot,
+                    "  \"{}\" [label=\"{}\", shape=hexagon, style=filled, fillcolor={}];",
                     provider.id, label, fillcolor
-                ));
+                );
                 // Edge from provider to slot it satisfies
-                dot.push_str(&format!(
-                    "  \"{}\" -> \"{}\" [style=dotted, arrowhead=none, label=\"satisfies\"];\n",
+                let _ = writeln!(
+                    dot,
+                    "  \"{}\" -> \"{}\" [style=dotted, arrowhead=none, label=\"satisfies\"];",
                     provider.id, provider.slot_id
-                ));
+                );
                 // Edge from provider to repo if local
                 if let Some(ref repo_id) = provider.repo_id {
-                    dot.push_str(&format!(
-                        "  \"{}\" -> \"{}\" [style=dashed, label=\"impl\"];\n",
+                    let _ = writeln!(
+                        dot,
+                        "  \"{}\" -> \"{}\" [style=dashed, label=\"impl\"];",
                         provider.id, repo_id
-                    ));
+                    );
                 }
             }
         }
@@ -823,18 +871,19 @@ impl EcosystemGraph {
                     crate::types::BindingMode::Scenario => "scenario",
                     crate::types::BindingMode::Default => "default",
                 };
-                dot.push_str(&format!(
-                    "  \"{}\" -> \"{}\" [style=bold, color=darkgreen, label=\"uses ({})\"];\n",
+                let _ = writeln!(
+                    dot,
+                    "  \"{}\" -> \"{}\" [style=bold, color=darkgreen, label=\"uses ({})\"];",
                     binding.consumer_id, binding.provider_id, mode_str
-                ));
+                );
             }
         }
-
-        dot.push_str("}\n");
-        dot
     }
 
     /// Export to JSON
+    ///
+    /// # Errors
+    /// Returns an error if the graph cannot be serialized.
     pub fn to_json(&self) -> Result<String> {
         serde_json::to_string_pretty(&self.store).context("Failed to serialize graph to JSON")
     }
@@ -845,6 +894,9 @@ impl EcosystemGraph {
     /// consumes — a strict superset of the `GraphStore` that also carries
     /// estates, external seams, aspects, slots/providers/bindings and plans.
     /// One serializer, many transports.
+    ///
+    /// # Errors
+    /// Returns an error if the export cannot be serialized.
     pub fn to_estate_export(&self) -> Result<String> {
         let estate_id = self
             .store
@@ -905,7 +957,7 @@ mod tests {
             visibility: Visibility::Public,
             tags: vec![],
             estate: "estate:hyperpolymath".into(),
-            metadata: Default::default(),
+            metadata: HashMap::new(),
             imports: ImportMeta {
                 source: "test".into(),
                 path_hint: None,

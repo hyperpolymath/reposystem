@@ -5,6 +5,7 @@
 use crate::types::{Forge, ImportMeta, Repo, Visibility};
 use anyhow::{Context, Result};
 use chrono::Utc;
+use std::collections::HashMap;
 use std::path::Path;
 use tracing::{debug, info, warn};
 use walkdir::WalkDir;
@@ -52,6 +53,9 @@ pub struct ScanResult {
 }
 
 /// Scan a path for git repositories
+///
+/// # Errors
+/// Returns an error if the path does not exist or cannot be resolved.
 pub fn scan_path(path: &Path, config: &ScanConfig) -> Result<Vec<ScanResult>> {
     let path = path
         .canonicalize()
@@ -154,7 +158,7 @@ fn scan_repo(path: &Path, config: &ScanConfig) -> Result<ScanResult> {
         visibility,
         tags,
         estate: crate::types::default_estate(),
-        metadata: Default::default(),
+        metadata: HashMap::new(),
         imports: ImportMeta {
             source: "local-scan".into(),
             path_hint: Some(path.to_path_buf()),
@@ -337,6 +341,9 @@ fn extract_tags(path: &Path, warnings: &mut Vec<String>) -> Vec<String> {
 }
 
 /// Simplified scan function for the command module
+///
+/// # Errors
+/// Returns an error if the path does not exist or cannot be resolved.
 pub fn scan_path_simple(path: &Path) -> Result<Vec<Repo>> {
     let config = ScanConfig::default();
     let results = scan_path(path, &config)?;

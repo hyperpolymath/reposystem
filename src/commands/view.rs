@@ -2,8 +2,10 @@
 // SPDX-FileCopyrightText: 2025 Jonathan D.A. Jewell
 //! Interactive TUI view for exploring the ecosystem graph
 
+use super::load_graph;
 use crate::graph::EcosystemGraph;
-use anyhow::{Context, Result};
+use crate::types::{AspectAnnotation, Edge, Group, Repo};
+use anyhow::Result;
 use crossterm::{
     event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind},
     execute,
@@ -17,8 +19,8 @@ use ratatui::{
     widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Tabs},
     Frame, Terminal,
 };
+use std::borrow::Cow;
 use std::io;
-use std::path::PathBuf;
 
 /// Tab selection
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +36,7 @@ impl Tab {
         vec!["Repos", "Edges", "Groups", "Aspects"]
     }
 
-    fn index(&self) -> usize {
+    fn index(self) -> usize {
         match self {
             Tab::Repos => 0,
             Tab::Edges => 1,
@@ -118,10 +120,12 @@ impl App {
 }
 
 /// Launch the interactive TUI viewer
+///
+/// # Errors
+/// Returns an error if the graph cannot be loaded, the aspect is unknown or the
+/// terminal cannot be set up.
 pub fn run(aspect: Option<&str>) -> Result<()> {
-    let data_dir = get_data_dir()?;
-    let mut graph = EcosystemGraph::load(&data_dir)
-        .with_context(|| format!("Failed to load graph from {}", data_dir.display()))?;
+    let (_, mut graph) = load_graph()?;
     if let Some(aspect) = aspect {
         graph = graph.filter_by_aspect(aspect)?;
     }
@@ -254,16 +258,8 @@ fn render_list(f: &mut Frame, app: &App, area: Rect) {
             .edges
             .iter()
             .map(|e| {
-                let from = app
-                    .graph
-                    .get_repo(&e.from)
-                    .map(|r| r.name.as_str())
-                    .unwrap_or(&e.from);
-                let to = app
-                    .graph
-                    .get_repo(&e.to)
-                    .map(|r| r.name.as_str())
-                    .unwrap_or(&e.to);
+                let from = app.graph.repo_name(&e.from);
+                let to = app.graph.repo_name(&e.to);
                 ListItem::new(Line::from(vec![
                     Span::styled(from, Style::default().fg(Color::Cyan)),
                     Span::raw(" → "),
@@ -289,14 +285,7 @@ fn render_list(f: &mut Frame, app: &App, area: Rect) {
             .annotations
             .iter()
             .map(|a| {
-                let target = if a.target.starts_with("repo:") {
-                    app.graph
-                        .get_repo(&a.target)
-                        .map(|r| r.name.as_str())
-                        .unwrap_or(&a.target)
-                } else {
-                    &a.target
-                };
+                let target = app.graph.repo_name(&a.target);
                 let aspect = a.aspect_id.replace("aspect:", "");
                 ListItem::new(Line::from(vec![
                     Span::styled(target, Style::default().fg(Color::Cyan)),
@@ -328,188 +317,99 @@ fn render_list(f: &mut Frame, app: &App, area: Rect) {
 
 fn render_detail(f: &mut Frame, app: &App, area: Rect) {
     let selected = app.list_state.selected().unwrap_or(0);
+    let graph = &app.graph;
 
-    let detail_text: Vec<Line> = match app.current_tab {
-        Tab::Repos => {
-            if let Some(repo) = app.graph.store.repos.get(selected) {
-                vec![
-                    Line::from(vec![
-                        Span::styled("Name: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(&repo.name),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("ID: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(&repo.id),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("Forge: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(format!("{:?}", repo.forge)),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("Owner: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(&repo.owner),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("Branch: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(&repo.default_branch),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("Visibility: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(format!("{:?}", repo.visibility)),
-                    ]),
-                    Line::from(""),
-                    Line::from(vec![
-                        Span::styled("Tags: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(if repo.tags.is_empty() {
-                            "(none)".to_string()
-                        } else {
-                            repo.tags.join(", ")
-                        }),
-                    ]),
-                ]
-            } else {
-                vec![Line::from("No repository selected")]
-            }
-        }
+    let (lines, missing) = match app.current_tab {
+        Tab::Repos => (
+            graph.store.repos.get(selected).map(repo_detail),
+            "No repository selected",
+        ),
         Tab::Edges => {
-            if let Some(edge) = app.graph.store.edges.get(selected) {
-                let from = app
-                    .graph
-                    .get_repo(&edge.from)
-                    .map(|r| r.name.as_str())
-                    .unwrap_or(&edge.from);
-                let to = app
-                    .graph
-                    .get_repo(&edge.to)
-                    .map(|r| r.name.as_str())
-                    .unwrap_or(&edge.to);
-                vec![
-                    Line::from(vec![
-                        Span::styled("From: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(from),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("To: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(to),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("Relation: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(format!("{:?}", edge.rel)),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("Channel: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(format!("{:?}", edge.channel)),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("Label: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(edge.label.as_deref().unwrap_or("(none)")),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("ID: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(&edge.id),
-                    ]),
-                ]
-            } else {
-                vec![Line::from("No edge selected")]
-            }
+            let edge = graph.store.edges.get(selected);
+            (edge.map(|e| edge_detail(graph, e)), "No edge selected")
         }
         Tab::Groups => {
-            if let Some(group) = app.graph.store.groups.get(selected) {
-                let mut lines = vec![
-                    Line::from(vec![
-                        Span::styled("Name: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(&group.name),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("ID: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(&group.id),
-                    ]),
-                    Line::from(""),
-                    Line::from(vec![Span::styled(
-                        format!("Members ({}):", group.members.len()),
-                        Style::default().fg(Color::Yellow),
-                    )]),
-                ];
-                for member in &group.members {
-                    let name = app
-                        .graph
-                        .get_repo(member)
-                        .map(|r| r.name.as_str())
-                        .unwrap_or(member);
-                    lines.push(Line::from(format!("  - {name}")));
-                }
-                lines
-            } else {
-                vec![Line::from("No group selected")]
-            }
+            let group = graph.store.groups.get(selected);
+            (group.map(|g| group_detail(graph, g)), "No group selected")
         }
         Tab::Aspects => {
-            if let Some(ann) = app.graph.aspects.annotations.get(selected) {
-                let target = if ann.target.starts_with("repo:") {
-                    app.graph
-                        .get_repo(&ann.target)
-                        .map(|r| r.name.as_str())
-                        .unwrap_or(&ann.target)
-                } else {
-                    &ann.target
-                };
-                let aspect = app
-                    .graph
-                    .aspects
-                    .aspects
-                    .iter()
-                    .find(|a| a.id == ann.aspect_id)
-                    .map(|a| a.name.as_str())
-                    .unwrap_or(&ann.aspect_id);
-                vec![
-                    Line::from(vec![
-                        Span::styled("Target: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(target),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("Aspect: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(aspect),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("Weight: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(format!("{}/3", ann.weight)),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("Polarity: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(format!("{:?}", ann.polarity)),
-                    ]),
-                    Line::from(""),
-                    Line::from(vec![
-                        Span::styled("Reason: ", Style::default().fg(Color::Yellow)),
-                        Span::raw(&ann.reason),
-                    ]),
-                ]
-            } else {
-                vec![Line::from("No annotation selected")]
-            }
+            let annotation = graph.aspects.annotations.get(selected);
+            (
+                annotation.map(|a| annotation_detail(graph, a)),
+                "No annotation selected",
+            )
         }
     };
+    let lines = lines.unwrap_or_else(|| vec![Line::from(missing)]);
 
     let detail =
-        Paragraph::new(detail_text).block(Block::default().borders(Borders::ALL).title("Details"));
+        Paragraph::new(lines).block(Block::default().borders(Borders::ALL).title("Details"));
     f.render_widget(detail, area);
 }
 
-/// Get the data directory
-fn get_data_dir() -> Result<PathBuf> {
-    if let Ok(dir) = std::env::var("REPOSYSTEM_DATA_DIR") {
-        return Ok(PathBuf::from(dir));
+/// A line with a highlighted label in front of its value
+fn field<'a>(label: &'a str, value: impl Into<Cow<'a, str>>) -> Line<'a> {
+    Line::from(vec![
+        Span::styled(label, Style::default().fg(Color::Yellow)),
+        Span::raw(value),
+    ])
+}
+
+fn repo_detail(repo: &Repo) -> Vec<Line<'_>> {
+    let tags = if repo.tags.is_empty() {
+        "(none)".to_string()
+    } else {
+        repo.tags.join(", ")
+    };
+    vec![
+        field("Name: ", &repo.name),
+        field("ID: ", &repo.id),
+        field("Forge: ", format!("{:?}", repo.forge)),
+        field("Owner: ", &repo.owner),
+        field("Branch: ", &repo.default_branch),
+        field("Visibility: ", format!("{:?}", repo.visibility)),
+        Line::from(""),
+        field("Tags: ", tags),
+    ]
+}
+
+fn edge_detail<'a>(graph: &'a EcosystemGraph, edge: &'a Edge) -> Vec<Line<'a>> {
+    vec![
+        field("From: ", graph.repo_name(&edge.from)),
+        field("To: ", graph.repo_name(&edge.to)),
+        field("Relation: ", format!("{:?}", edge.rel)),
+        field("Channel: ", format!("{:?}", edge.channel)),
+        field("Label: ", edge.label.as_deref().unwrap_or("(none)")),
+        field("ID: ", &edge.id),
+    ]
+}
+
+fn group_detail<'a>(graph: &'a EcosystemGraph, group: &'a Group) -> Vec<Line<'a>> {
+    let mut lines = vec![
+        field("Name: ", &group.name),
+        field("ID: ", &group.id),
+        Line::from(""),
+        Line::from(Span::styled(
+            format!("Members ({}):", group.members.len()),
+            Style::default().fg(Color::Yellow),
+        )),
+    ];
+    for member in &group.members {
+        lines.push(Line::from(format!("  - {}", graph.repo_name(member))));
     }
+    lines
+}
 
-    let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map_or_else(
-            || {
-                std::env::current_dir()
-                    .unwrap_or_else(|_| PathBuf::from("."))
-                    .join(".reposystem")
-            },
-            |dirs| dirs.data_dir().to_path_buf(),
-        );
-
-    Ok(data_dir)
+fn annotation_detail<'a>(
+    graph: &'a EcosystemGraph,
+    annotation: &'a AspectAnnotation,
+) -> Vec<Line<'a>> {
+    vec![
+        field("Target: ", graph.repo_name(&annotation.target)),
+        field("Aspect: ", graph.aspect_name(&annotation.aspect_id)),
+        field("Weight: ", format!("{}/3", annotation.weight)),
+        field("Polarity: ", format!("{:?}", annotation.polarity)),
+        Line::from(""),
+        field("Reason: ", &annotation.reason),
+    ]
 }

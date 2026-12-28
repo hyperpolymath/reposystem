@@ -189,78 +189,7 @@ enum Commands {
     },
 
     /// Manage scenarios
-    Scenario {
-        /// Action: create, delete, list, show, compare, add-op, remove-op
-        action: String,
-
-        /// Scenario name (required for all but list)
-        name: Option<String>,
-
-        /// Base scenario for comparison
-        #[arg(long)]
-        base: Option<String>,
-
-        /// Operation to add: add-edge, remove-edge, set-group, add-annotation,
-        /// remove-annotation
-        #[arg(long)]
-        op: Option<String>,
-
-        /// Edge source repository (add-edge, remove-edge)
-        #[arg(long)]
-        from: Option<String>,
-
-        /// Edge target repository (add-edge, remove-edge)
-        #[arg(long)]
-        to: Option<String>,
-
-        /// Relation type of the new edge [default: uses]
-        #[arg(long)]
-        rel: Option<String>,
-
-        /// Channel of the new edge [default: unknown]
-        #[arg(long)]
-        channel: Option<String>,
-
-        /// Label of the new edge
-        #[arg(long)]
-        label: Option<String>,
-
-        /// Edge ID to remove, instead of --from and --to
-        #[arg(long)]
-        edge: Option<String>,
-
-        /// Group whose members to set (set-group)
-        #[arg(long)]
-        group: Option<String>,
-
-        /// New group members (set-group), comma-separated
-        #[arg(long, value_delimiter = ',')]
-        repos: Vec<String>,
-
-        /// Repository or edge an annotation is on
-        #[arg(long)]
-        target: Option<String>,
-
-        /// Aspect of an annotation
-        #[arg(long)]
-        aspect: Option<String>,
-
-        /// Weight of the new annotation (0-3)
-        #[arg(long)]
-        weight: Option<u8>,
-
-        /// Polarity of the new annotation: risk, strength, neutral
-        #[arg(long)]
-        polarity: Option<String>,
-
-        /// Reason for the new annotation
-        #[arg(long)]
-        reason: Option<String>,
-
-        /// Number of the operation to remove, as shown by `show`
-        #[arg(long)]
-        index: Option<usize>,
-    },
+    Scenario(Box<ScenarioArgs>),
 
     /// Manage slots (swappable capabilities)
     Slot {
@@ -411,6 +340,81 @@ enum Commands {
     },
 }
 
+// Boxed in `Commands`, because it is much larger than the other variants.
+#[derive(clap::Args)]
+struct ScenarioArgs {
+    /// Action: create, delete, list, show, compare, add-op, remove-op
+    action: String,
+
+    /// Scenario name (required for all but list)
+    name: Option<String>,
+
+    /// Base scenario for comparison
+    #[arg(long)]
+    base: Option<String>,
+
+    /// Operation to add: add-edge, remove-edge, set-group, add-annotation,
+    /// remove-annotation
+    #[arg(long)]
+    op: Option<String>,
+
+    /// Edge source repository (add-edge, remove-edge)
+    #[arg(long)]
+    from: Option<String>,
+
+    /// Edge target repository (add-edge, remove-edge)
+    #[arg(long)]
+    to: Option<String>,
+
+    /// Relation type of the new edge [default: uses]
+    #[arg(long)]
+    rel: Option<String>,
+
+    /// Channel of the new edge [default: unknown]
+    #[arg(long)]
+    channel: Option<String>,
+
+    /// Label of the new edge
+    #[arg(long)]
+    label: Option<String>,
+
+    /// Edge ID to remove, instead of --from and --to
+    #[arg(long)]
+    edge: Option<String>,
+
+    /// Group whose members to set (set-group)
+    #[arg(long)]
+    group: Option<String>,
+
+    /// New group members (set-group), comma-separated
+    #[arg(long, value_delimiter = ',')]
+    repos: Vec<String>,
+
+    /// Repository or edge an annotation is on
+    #[arg(long)]
+    target: Option<String>,
+
+    /// Aspect of an annotation
+    #[arg(long)]
+    aspect: Option<String>,
+
+    /// Weight of the new annotation (0-3)
+    #[arg(long)]
+    weight: Option<u8>,
+
+    /// Polarity of the new annotation: risk, strength, neutral
+    #[arg(long)]
+    polarity: Option<String>,
+
+    /// Reason for the new annotation
+    #[arg(long)]
+    reason: Option<String>,
+
+    /// Number of the operation to remove, as shown by `show`
+    #[arg(long)]
+    index: Option<usize>,
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
@@ -457,7 +461,14 @@ fn main() -> Result<()> {
             shallow,
             metadata,
             detect_workspaces,
-        } => commands::scan::run(path, deep, shallow, metadata, detect_workspaces, cli.json),
+        } => {
+            let args = commands::scan::ScanArgs {
+                shallow,
+                deep: deep || metadata,
+                detect_workspaces,
+            };
+            commands::scan::run(&path, args, cli.json)
+        }
         Commands::Import {
             source,
             manifest,
@@ -479,7 +490,7 @@ fn main() -> Result<()> {
             output,
             aspect,
             scenario,
-        } => commands::export::run(&format, output, aspect, scenario.as_deref()),
+        } => commands::export::run(&format, output, aspect.as_deref(), scenario.as_deref()),
         Commands::Edge {
             action,
             from,
@@ -488,12 +499,20 @@ fn main() -> Result<()> {
             channel,
             label,
             evidence,
-        } => commands::edge::run(&action, from, to, rel, channel, label, evidence),
+        } => commands::edge::run(
+            &action,
+            from.as_deref(),
+            to.as_deref(),
+            rel.as_deref(),
+            channel.as_deref(),
+            label.as_deref(),
+            evidence.as_deref(),
+        ),
         Commands::Group {
             action,
             name,
             repos,
-        } => commands::group::run(&action, name, repos),
+        } => commands::group::run(&action, name.as_deref(), &repos),
         Commands::Aspect {
             action,
             target,
@@ -509,46 +528,28 @@ fn main() -> Result<()> {
                 reason,
                 evidence,
             };
-            commands::aspect::run(&action, target, aspect, args)
+            commands::aspect::run(&action, target.as_deref(), aspect.as_deref(), args)
         }
-        Commands::Scenario {
-            action,
-            name,
-            base,
-            op,
-            from,
-            to,
-            rel,
-            channel,
-            label,
-            edge,
-            group,
-            repos,
-            target,
-            aspect,
-            weight,
-            polarity,
-            reason,
-            index,
-        } => {
+        Commands::Scenario(cmd) => {
             let args = commands::scenario::OpArgs {
-                op,
-                from,
-                to,
-                rel,
-                channel,
-                label,
-                edge,
-                group,
-                repos,
-                target,
-                aspect,
-                weight,
-                polarity,
-                reason,
-                index,
+                op: cmd.op,
+                from: cmd.from,
+                to: cmd.to,
+                rel: cmd.rel,
+                channel: cmd.channel,
+                label: cmd.label,
+                edge: cmd.edge,
+                group: cmd.group,
+                repos: cmd.repos,
+                target: cmd.target,
+                aspect: cmd.aspect,
+                weight: cmd.weight,
+                polarity: cmd.polarity,
+                reason: cmd.reason,
+                index: cmd.index,
             };
-            commands::scenario::run(&action, name, base, args)
+            let (name, base) = (cmd.name.as_deref(), cmd.base.as_deref());
+            commands::scenario::run(&cmd.action, name, base, &args)
         }
         Commands::Slot {
             action,
@@ -564,7 +565,7 @@ fn main() -> Result<()> {
                 description,
                 capabilities,
             };
-            commands::slot::run_slot(&action, name, args)
+            commands::slot::run_slot(&action, name.as_deref(), args)
         }
         Commands::Provider {
             action,
@@ -588,7 +589,7 @@ fn main() -> Result<()> {
                 priority,
                 fallback,
             };
-            commands::slot::run_provider(&action, name, args)
+            commands::slot::run_provider(&action, name.as_deref(), args)
         }
         Commands::Binding {
             action,
@@ -601,7 +602,7 @@ fn main() -> Result<()> {
                 slot,
                 provider,
             };
-            commands::slot::run_binding(&action, args)
+            commands::slot::run_binding(&action, &args)
         }
         Commands::Plan {
             action,
@@ -628,9 +629,11 @@ fn main() -> Result<()> {
                 auto_rollback,
                 skip_health_check,
             };
-            commands::apply::run(&action, name, args)
+            commands::apply::run(&action, name.as_deref(), &args)
         }
-        Commands::WeakLinks { aspect, severity } => commands::weak_links::run(aspect, severity),
+        Commands::WeakLinks { aspect, severity } => {
+            commands::weak_links::run(aspect.as_deref(), severity.as_deref())
+        }
         Commands::Config { key, value } => {
             commands::config::run(cli.config.as_deref(), &key, value)
         }

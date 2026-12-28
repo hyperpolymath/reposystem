@@ -1064,9 +1064,9 @@ pub mod types {
         /// Make a scenario's change to the graph
         GraphChange {
             /// The change to make
-            change: ChangeOp,
+            change: Box<ChangeOp>,
             /// The change that restores the state seen when planning
-            undo: ChangeOp,
+            undo: Box<ChangeOp>,
             /// Risk level
             risk: RiskLevel,
             /// Reason for the change
@@ -1079,11 +1079,11 @@ pub mod types {
         #[must_use]
         pub fn risk(&self) -> RiskLevel {
             match self {
-                PlanOp::SwitchBinding { risk, .. } => *risk,
-                PlanOp::CreateBinding { risk, .. } => *risk,
-                PlanOp::RemoveBinding { risk, .. } => *risk,
-                PlanOp::FileChange { risk, .. } => *risk,
-                PlanOp::GraphChange { risk, .. } => *risk,
+                PlanOp::SwitchBinding { risk, .. }
+                | PlanOp::CreateBinding { risk, .. }
+                | PlanOp::RemoveBinding { risk, .. }
+                | PlanOp::FileChange { risk, .. }
+                | PlanOp::GraphChange { risk, .. } => *risk,
             }
         }
 

@@ -20,6 +20,10 @@ pub struct PlanArgs {
 }
 
 /// Run the plan command
+///
+/// # Errors
+/// Returns an error if the action or its arguments are not valid, or if the
+/// graph cannot be loaded or saved.
 pub fn run(action: &str, name: Option<String>, args: PlanArgs) -> Result<()> {
     let data_dir = crate::commands::data_dir()?;
 
@@ -110,8 +114,8 @@ fn generate_plan_operations(graph: &EcosystemGraph, scenario_id: &str) -> Result
                 ChangeOp::RemoveEdge { .. } => RiskLevel::Medium,
                 _ => RiskLevel::Low,
             },
-            change,
-            undo,
+            change: Box::new(change),
+            undo: Box::new(undo),
             reason: format!("Part of {scenario_id}"),
         })
         .collect();

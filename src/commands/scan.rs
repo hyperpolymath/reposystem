@@ -6,31 +6,38 @@ use crate::graph::EcosystemGraph;
 use crate::scanner::{scan_path, ScanConfig};
 use crate::types::Forge;
 use anyhow::{Context, Result};
-use std::path::PathBuf;
+use std::path::Path;
 use tracing::info;
 
+/// What to look for, and how far to look
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ScanArgs {
+    /// Look only at the directories just below the path
+    pub shallow: bool,
+    /// Read each repository's metadata
+    pub deep: bool,
+    /// Report groups of repositories that look like one workspace
+    pub detect_workspaces: bool,
+}
+
 /// Run the scan command
-pub fn run(
-    path: PathBuf,
-    deep: bool,
-    shallow: bool,
-    metadata: bool,
-    detect_workspaces: bool,
-    json: bool,
-) -> Result<()> {
+///
+/// # Errors
+/// Returns an error if the path cannot be scanned or the graph cannot be saved.
+pub fn run(path: &Path, args: ScanArgs, json: bool) -> Result<()> {
     info!("Scanning: {:?}", path);
 
     // Build scan config from flags
     let config = ScanConfig {
-        max_depth: if shallow { 2 } else { 0 },
+        max_depth: if args.shallow { 2 } else { 0 },
         follow_symlinks: false,
-        deep: deep || metadata,
+        deep: args.deep,
         ..Default::default()
     };
 
     // Perform the scan
     let results =
-        scan_path(&path, &config).with_context(|| format!("Failed to scan {}", path.display()))?;
+        scan_path(path, &config).with_context(|| format!("Failed to scan {}", path.display()))?;
 
     if results.is_empty() {
         if json {
@@ -76,7 +83,7 @@ pub fn run(
     }
 
     // Determine data directory
-    let data_dir = get_data_dir()?;
+    let data_dir = super::data_dir()?;
     graph
         .save(&data_dir)
         .with_context(|| format!("Failed to save graph to {}", data_dir.display()))?;
@@ -88,32 +95,11 @@ pub fn run(
     }
 
     // If workspace detection is requested, look for monorepos
-    if detect_workspaces && !json {
+    if args.detect_workspaces && !json {
         detect_and_report_workspaces(&graph);
     }
 
     Ok(())
-}
-
-/// Get the data directory for storing the graph
-fn get_data_dir() -> Result<PathBuf> {
-    // Check environment variable first
-    if let Ok(dir) = std::env::var("REPOSYSTEM_DATA_DIR") {
-        return Ok(PathBuf::from(dir));
-    }
-
-    // Use XDG data directory or fallback
-    let data_dir = directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-        .map_or_else(
-            || {
-                std::env::current_dir()
-                    .unwrap_or_else(|_| PathBuf::from("."))
-                    .join(".reposystem")
-            },
-            |dirs| dirs.data_dir().to_path_buf(),
-        );
-
-    Ok(data_dir)
 }
 
 /// Detect and report workspace patterns

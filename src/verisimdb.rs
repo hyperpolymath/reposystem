@@ -237,6 +237,9 @@ impl VeriSimDbClient {
     ///
     /// Returns `Ok(None)` when `VeriSimDB` is unavailable or the snapshot is
     /// absent, allowing the caller to fall back to the flat JSON file.
+    ///
+    /// # Errors
+    /// Returns an error if a snapshot was found but cannot be parsed.
     pub fn load_graph(&self) -> Result<Option<GraphStore>> {
         match self.get_raw(COL_GRAPH, "snapshot") {
             Ok(Some(json)) => {
@@ -253,6 +256,9 @@ impl VeriSimDbClient {
     }
 
     /// Attempt to load `AspectStore` from `VeriSimDB`.
+    ///
+    /// # Errors
+    /// Returns an error if a snapshot was found but cannot be parsed.
     pub fn load_aspects(&self) -> Result<Option<AspectStore>> {
         match self.get_raw(COL_ASPECTS, "snapshot") {
             Ok(Some(json)) => {
@@ -269,6 +275,9 @@ impl VeriSimDbClient {
     }
 
     /// Attempt to load `SlotStore` from `VeriSimDB`.
+    ///
+    /// # Errors
+    /// Returns an error if a snapshot was found but cannot be parsed.
     pub fn load_slots(&self) -> Result<Option<SlotStore>> {
         match self.get_raw(COL_SLOTS, "snapshot") {
             Ok(Some(json)) => {
@@ -285,6 +294,9 @@ impl VeriSimDbClient {
     }
 
     /// Attempt to load `PlanStore` from `VeriSimDB`.
+    ///
+    /// # Errors
+    /// Returns an error if a snapshot was found but cannot be parsed.
     pub fn load_plans(&self) -> Result<Option<PlanStore>> {
         match self.get_raw(COL_PLANS, "snapshot") {
             Ok(Some(json)) => {
@@ -301,6 +313,9 @@ impl VeriSimDbClient {
     }
 
     /// Attempt to load `AuditStore` from `VeriSimDB`.
+    ///
+    /// # Errors
+    /// Returns an error if a snapshot was found but cannot be parsed.
     pub fn load_audit(&self) -> Result<Option<AuditStore>> {
         match self.get_raw(COL_AUDIT, "snapshot") {
             Ok(Some(json)) => {

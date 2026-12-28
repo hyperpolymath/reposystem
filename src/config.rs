@@ -30,11 +30,15 @@ pub struct Config {
 /// Resolve the config file path: the explicit one, else the per-user default.
 #[must_use]
 pub fn path(explicit: Option<&Path>) -> PathBuf {
-    explicit.map(Path::to_path_buf).unwrap_or_else(|| {
-        directories::ProjectDirs::from("org", "hyperpolymath", "reposystem")
-            .map(|d| d.config_dir().join("config.toml"))
-            .unwrap_or_else(|| PathBuf::from(".reposystem/config.toml"))
-    })
+    explicit.map_or_else(
+        || {
+            directories::ProjectDirs::from("org", "hyperpolymath", "reposystem").map_or_else(
+                || PathBuf::from(".reposystem/config.toml"),
+                |d| d.config_dir().join("config.toml"),
+            )
+        },
+        Path::to_path_buf,
+    )
 }
 
 fn read_table(path: &Path) -> Result<toml::Table> {

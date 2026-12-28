@@ -107,7 +107,7 @@ fn test_graph_with_single_repo_is_valid() {
         local_path: None,
     };
 
-    let _ = graph.add_repo(repo);
+    graph.add_repo(repo);
     assert_eq!(graph.node_count(), 1);
     assert_eq!(graph.edge_count(), 0);
 }
@@ -137,7 +137,7 @@ fn test_graph_with_multiple_repos_maintains_count() {
             },
             local_path: None,
         };
-        let _ = graph.add_repo(repo);
+        graph.add_repo(repo);
     }
 
     assert_eq!(
@@ -190,8 +190,8 @@ fn test_graph_edge_addition_maintains_invariant() {
         local_path: None,
     };
 
-    let _ = graph.add_repo(repo1);
-    let _ = graph.add_repo(repo2);
+    graph.add_repo(repo1);
+    graph.add_repo(repo2);
     assert_eq!(graph.node_count(), 2);
     assert_eq!(graph.edge_count(), 0);
 
@@ -242,7 +242,7 @@ fn test_graph_export_dot_format_produces_valid_syntax() {
         local_path: None,
     };
 
-    let _ = graph.add_repo(repo);
+    graph.add_repo(repo);
 
     let dot_output = graph.to_dot();
 
@@ -300,8 +300,8 @@ fn test_graph_is_deterministic_across_exports() {
         local_path: None,
     };
 
-    let _ = graph.add_repo(repo1);
-    let _ = graph.add_repo(repo2);
+    graph.add_repo(repo1);
+    graph.add_repo(repo2);
 
     let edge = Edge {
         kind: "Edge".into(),

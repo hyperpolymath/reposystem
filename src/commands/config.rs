@@ -10,6 +10,10 @@ use std::path::Path;
 ///
 /// `file` is the explicit `--config` path; without it the per-user config file
 /// is used. `list` prints every key with its effective value.
+///
+/// # Errors
+/// Returns an error if the key is unknown, the value is not valid, or the config
+/// file cannot be read or written.
 pub fn run(file: Option<&Path>, key: &str, value: Option<String>) -> Result<()> {
     let path = config::path(file);
     match value {

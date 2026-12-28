@@ -11,6 +11,9 @@ use std::io::Write;
 ///
 /// The script is rendered into memory first so that a write failure is
 /// reported as an error instead of a panic inside `clap_complete`.
+///
+/// # Errors
+/// Returns an error if the script cannot be written to stdout.
 pub fn run(shell: Shell, mut cmd: Command) -> Result<()> {
     let name = cmd.get_name().to_string();
     let mut script = Vec::new();

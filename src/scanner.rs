@@ -5,6 +5,7 @@
 use crate::types::{Forge, ImportMeta, Repo, Visibility};
 use anyhow::{Context, Result};
 use chrono::Utc;
+use std::collections::HashMap;
 use std::path::Path;
 use tracing::{debug, info, warn};
 use walkdir::WalkDir;
@@ -52,6 +53,9 @@ pub struct ScanResult {
 }
 
 /// Scan a path for git repositories
+///
+/// # Errors
+/// Returns an error if the path does not exist or cannot be resolved.
 pub fn scan_path(path: &Path, config: &ScanConfig) -> Result<Vec<ScanResult>> {
     let path = path
         .canonicalize()
@@ -154,7 +158,7 @@ fn scan_repo(path: &Path, config: &ScanConfig) -> Result<ScanResult> {
         visibility,
         tags,
         estate: crate::types::default_estate(),
-        metadata: Default::default(),
+        metadata: HashMap::new(),
         imports: ImportMeta {
             source: "local-scan".into(),
             path_hint: Some(path.to_path_buf()),
@@ -182,12 +186,11 @@ fn extract_remote_info(
             .map(|u| u.to_bstring().to_string())
     });
 
-    match remote_url {
-        Some(url) => parse_remote_url(&url, path, warnings),
-        None => {
-            warnings.push("No origin remote found".into());
-            local_fallback(path)
-        }
+    if let Some(url) = remote_url {
+        parse_remote_url(&url, path, warnings)
+    } else {
+        warnings.push("No origin remote found".into());
+        local_fallback(path)
     }
 }
 
@@ -207,13 +210,14 @@ fn parse_remote_url(
         }
     }
 
-    warnings.push(format!("Could not parse remote URL: {}", url));
+    warnings.push(format!("Could not parse remote URL: {url}"));
     local_fallback(path)
 }
 
 /// Parse owner and name from a git URL
 ///
 /// Supports SSH (`git@host:owner/name.git`) and HTTPS (`https://host/owner/name.git`) formats.
+#[must_use]
 pub fn parse_owner_name(url: &str) -> Option<(String, String)> {
     // Handle SSH URLs: git@github.com:owner/name.git
     if url.starts_with("git@") {
@@ -238,6 +242,7 @@ pub fn parse_owner_name(url: &str) -> Option<(String, String)> {
 }
 
 /// Extract owner/name from a path like "owner/name.git" or "owner/name"
+#[must_use]
 pub fn extract_from_path(path: &str) -> Option<(String, String)> {
     let path = path.trim_end_matches(".git").trim_matches('/');
     let parts: Vec<&str> = path.split('/').collect();
@@ -253,8 +258,7 @@ pub fn extract_from_path(path: &str) -> Option<(String, String)> {
 fn local_fallback(path: &Path) -> (Forge, String, String, Visibility) {
     let name = path
         .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "unknown".into());
+        .map_or_else(|| "unknown".into(), |n| n.to_string_lossy().to_string());
 
     (Forge::Local, "local".into(), name, Visibility::Private)
 }
@@ -328,7 +332,7 @@ fn extract_tags(path: &Path, warnings: &mut Vec<String>) -> Vec<String> {
                 }
             }
             Err(err) => {
-                warnings.push(format!("Failed to read topics file: {}", err));
+                warnings.push(format!("Failed to read topics file: {err}"));
             }
         }
     }
@@ -337,6 +341,9 @@ fn extract_tags(path: &Path, warnings: &mut Vec<String>) -> Vec<String> {
 }
 
 /// Simplified scan function for the command module
+///
+/// # Errors
+/// Returns an error if the path does not exist or cannot be resolved.
 pub fn scan_path_simple(path: &Path) -> Result<Vec<Repo>> {
     let config = ScanConfig::default();
     let results = scan_path(path, &config)?;

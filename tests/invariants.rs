@@ -1123,23 +1123,6 @@ fn test_dot_export_includes_slots_overlay() {
 
 use reposystem::types::{FileChangeType, Plan, PlanDiff, PlanOp, PlanStatus, PlanStore, RiskLevel};
 
-fn make_plan(scenario_id: &str, operations: Vec<PlanOp>) -> Plan {
-    Plan {
-        kind: "Plan".into(),
-        id: Plan::generate_id(scenario_id),
-        name: format!("Test plan for {}", scenario_id),
-        scenario_id: scenario_id.into(),
-        description: Some("Test plan".into()),
-        operations,
-        overall_risk: Plan::calculate_overall_risk(&[]),
-        status: PlanStatus::Draft,
-        created_at: Utc::now(),
-        created_by: "test".into(),
-        applied_at: None,
-        rollback_plan_id: None,
-    }
-}
-
 #[test]
 fn test_plan_id_determinism() {
     // Plan IDs should follow a pattern based on scenario

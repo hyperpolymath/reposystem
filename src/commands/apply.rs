@@ -23,7 +23,11 @@ pub struct ApplyArgs {
 }
 
 /// Run apply command
-pub fn run(action: &str, plan_name: Option<String>, args: ApplyArgs) -> Result<()> {
+///
+/// # Errors
+/// Returns an error if the action is unknown, the plan does not exist or is not
+/// in a state that allows the action, or the graph cannot be loaded or saved.
+pub fn run(action: &str, plan_name: Option<&str>, args: &ApplyArgs) -> Result<()> {
     let data_dir = crate::commands::data_dir()?;
 
     match action {
@@ -31,28 +35,28 @@ pub fn run(action: &str, plan_name: Option<String>, args: ApplyArgs) -> Result<(
         "undo" | "rollback" => run_undo(&data_dir, plan_name, args),
         "status" | "audit" | "log" => run_audit_log(&data_dir, plan_name),
         _ => {
-            bail!(
-                "Unknown apply action: {}. Use apply, undo, or status",
-                action
-            );
+            bail!("Unknown apply action: {action}. Use apply, undo, or status");
         }
     }
 }
 
-/// Apply a plan
-fn run_apply(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Result<()> {
-    let plan_id = plan_name.ok_or_else(|| anyhow!("Plan name/ID is required"))?;
-
-    let mut graph = EcosystemGraph::load(data_dir).context("Failed to load ecosystem graph")?;
-
-    // Find the plan
+/// Load the graph and find the plan to work on
+fn load_plan(data_dir: &Path, plan_name: Option<&str>) -> Result<(EcosystemGraph, Plan)> {
+    let plan_id = plan_name.context("Plan name/ID is required")?;
+    let graph = EcosystemGraph::load(data_dir).context("Failed to load ecosystem graph")?;
     let plan = graph
         .plans
         .plans
         .iter()
         .find(|p| p.id == plan_id || p.name == plan_id)
         .cloned()
-        .ok_or_else(|| anyhow!("Plan not found: {}", plan_id))?;
+        .ok_or_else(|| anyhow!("Plan not found: {plan_id}"))?;
+    Ok((graph, plan))
+}
+
+/// Apply a plan
+fn run_apply(data_dir: &Path, plan_name: Option<&str>, args: &ApplyArgs) -> Result<()> {
+    let (mut graph, plan) = load_plan(data_dir, plan_name)?;
 
     if plan.status == PlanStatus::Applied {
         return Err(anyhow!("Plan has already been applied"));
@@ -62,9 +66,7 @@ fn run_apply(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Res
         println!("Dry-run: Would apply plan '{}'", plan.name);
         println!();
         println!("Operations to execute:");
-        for (i, op) in plan.operations.iter().enumerate() {
-            println!("  {}. {}", i + 1, op.description());
-        }
+        print_operations(&plan.operations);
         println!();
         println!("Overall risk: {:?}", plan.overall_risk);
         return Ok(());
@@ -74,42 +76,18 @@ fn run_apply(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Res
     println!("{}", "-".repeat(60));
 
     let started_at = Utc::now();
-    let applied_by = std::env::var("USER").unwrap_or_else(|_| "unknown".into());
     let mut op_results: Vec<OpResult> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
-    let mut failed = false;
     let mut failure_index: Option<usize> = None;
 
     // Execute operations
     for (i, op) in plan.operations.iter().enumerate() {
-        println!(
-            "  [{}/{}] {}",
-            i + 1,
-            plan.operations.len(),
-            op.description()
-        );
+        let op_result = run_operation(&mut graph, op, i, plan.operations.len());
+        let success = op_result.success;
+        op_results.push(op_result);
 
-        let result = execute_operation(&mut graph, op);
-        let success = result.is_ok();
-        let error = result.err().map(|e| e.to_string());
-
-        op_results.push(OpResult {
-            op_index: i,
-            success,
-            error: error.clone(),
-            executed_at: Utc::now(),
-        });
-
-        if success {
-            println!("       OK");
-        } else {
-            println!(
-                "       FAILED: {}",
-                error.as_deref().unwrap_or("unknown error")
-            );
-            failed = true;
+        if !success {
             failure_index = Some(i);
-
             if args.auto_rollback {
                 notes.push(format!(
                     "Auto-rollback triggered after operation {} failed",
@@ -123,37 +101,27 @@ fn run_apply(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Res
     let finished_at = Utc::now();
 
     // Determine result
-    let (result, auto_rollback_triggered, rollback_plan_id) = if failed {
-        if let (true, Some(failure_idx)) = (args.auto_rollback, failure_index) {
-            // Execute rollback
-            let rollback_result = execute_rollback(&mut graph, &plan, failure_idx);
-            match rollback_result {
-                Ok(rollback_id) => (ApplyResult::RolledBack, true, Some(rollback_id)),
-                Err(e) => {
-                    notes.push(format!("Rollback failed: {}", e));
-                    (ApplyResult::Failure, true, None)
-                }
+    let (result, rollback_plan_id) = match failure_index {
+        None => (ApplyResult::Success, None),
+        Some(_) if !args.auto_rollback => (ApplyResult::PartialFailure, None),
+        Some(i) => match execute_rollback(&mut graph, &plan, i) {
+            Ok(rollback_id) => (ApplyResult::RolledBack, Some(rollback_id)),
+            Err(e) => {
+                notes.push(format!("Rollback failed: {e}"));
+                (ApplyResult::Failure, None)
             }
-        } else {
-            (ApplyResult::PartialFailure, false, None)
-        }
-    } else {
-        (ApplyResult::Success, false, None)
+        },
     };
+    let auto_rollback_triggered = args.auto_rollback && failure_index.is_some();
 
     // Health check
-    let health_check_passed = if !args.skip_health_check && result == ApplyResult::Success {
-        let health_result = run_health_check(&graph);
-        if !health_result {
-            notes.push("Health check failed - manual review recommended".into());
-        }
-        Some(health_result)
-    } else {
-        None
-    };
+    let health_check_passed = (!args.skip_health_check && result == ApplyResult::Success)
+        .then(|| run_health_check(&graph));
+    if health_check_passed == Some(false) {
+        notes.push("Health check failed - manual review recommended".into());
+    }
 
-    // Create audit entry
-    let audit_entry = AuditEntry {
+    graph.audit.entries.push(AuditEntry {
         kind: "AuditEntry".into(),
         id: format!("audit:{}:{}", plan.id, started_at.timestamp()),
         plan_id: plan.id.clone(),
@@ -161,40 +129,44 @@ fn run_apply(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Res
         op_results,
         started_at,
         finished_at,
-        applied_by,
+        applied_by: current_user("unknown"),
         auto_rollback_triggered,
         rollback_plan_id: rollback_plan_id.clone(),
         health_check_passed,
         notes,
-    };
-
-    graph.audit.entries.push(audit_entry);
+    });
 
     // Update plan status
     if let Some(p) = graph.plans.plans.iter_mut().find(|p| p.id == plan.id) {
-        p.status = match result {
-            ApplyResult::Success => PlanStatus::Applied,
-            ApplyResult::RolledBack => PlanStatus::Draft,
-            _ => PlanStatus::Draft,
-        };
         if result == ApplyResult::Success {
+            p.status = PlanStatus::Applied;
             p.applied_at = Some(Utc::now());
+        } else {
+            p.status = PlanStatus::Draft;
         }
     }
 
     // Save changes
     graph.save(data_dir).context("Failed to save graph")?;
 
-    // Print summary
+    print_apply_summary(result, health_check_passed, rollback_plan_id.as_deref());
+    Ok(())
+}
+
+fn print_apply_summary(
+    result: ApplyResult,
+    health_check_passed: Option<bool>,
+    rollback_plan_id: Option<&str>,
+) {
     println!();
     println!("{}", "=".repeat(60));
     match result {
         ApplyResult::Success => {
             println!("Plan applied successfully!");
-            if health_check_passed == Some(true) {
-                println!("Health check: PASSED");
-            } else if health_check_passed == Some(false) {
-                println!("Health check: FAILED - review recommended");
+            match health_check_passed {
+                Some(true) => println!("Health check: PASSED"),
+                Some(false) => println!("Health check: FAILED - review recommended"),
+                None => {}
             }
         }
         ApplyResult::PartialFailure => {
@@ -206,29 +178,16 @@ fn run_apply(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Res
         }
         ApplyResult::RolledBack => {
             println!("Plan was rolled back due to failure");
-            if let Some(ref rb_id) = rollback_plan_id {
-                println!("Rollback plan ID: {}", rb_id);
+            if let Some(rb_id) = rollback_plan_id {
+                println!("Rollback plan ID: {rb_id}");
             }
         }
     }
-
-    Ok(())
 }
 
 /// Undo/rollback a plan
-fn run_undo(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Result<()> {
-    let plan_id = plan_name.ok_or_else(|| anyhow!("Plan name/ID is required"))?;
-
-    let mut graph = EcosystemGraph::load(data_dir).context("Failed to load ecosystem graph")?;
-
-    // Find the plan
-    let plan = graph
-        .plans
-        .plans
-        .iter()
-        .find(|p| p.id == plan_id || p.name == plan_id)
-        .cloned()
-        .ok_or_else(|| anyhow!("Plan not found: {}", plan_id))?;
+fn run_undo(data_dir: &Path, plan_name: Option<&str>, args: &ApplyArgs) -> Result<()> {
+    let (mut graph, plan) = load_plan(data_dir, plan_name)?;
 
     if plan.status != PlanStatus::Applied {
         return Err(anyhow!("Plan has not been applied, cannot undo"));
@@ -239,16 +198,14 @@ fn run_undo(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Resu
         .operations
         .iter()
         .rev()
-        .filter_map(|op| reverse_operation(op))
+        .filter_map(reverse_operation)
         .collect();
 
     if args.dry_run {
         println!("Dry-run: Would undo plan '{}'", plan.name);
         println!();
         println!("Rollback operations:");
-        for (i, op) in rollback_ops.iter().enumerate() {
-            println!("  {}. {}", i + 1, op.description());
-        }
+        print_operations(&rollback_ops);
         return Ok(());
     }
 
@@ -256,59 +213,31 @@ fn run_undo(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Resu
     println!("{}", "-".repeat(60));
 
     let started_at = Utc::now();
-    let applied_by = std::env::var("USER").unwrap_or_else(|_| "unknown".into());
     let mut op_results: Vec<OpResult> = Vec::new();
-    let mut failed = false;
-
     for (i, op) in rollback_ops.iter().enumerate() {
-        println!("  [{}/{}] {}", i + 1, rollback_ops.len(), op.description());
-
-        let result = execute_operation(&mut graph, op);
-        let success = result.is_ok();
-        let error = result.err().map(|e| e.to_string());
-
-        op_results.push(OpResult {
-            op_index: i,
-            success,
-            error: error.clone(),
-            executed_at: Utc::now(),
-        });
-
-        if success {
-            println!("       OK");
-        } else {
-            println!(
-                "       FAILED: {}",
-                error.as_deref().unwrap_or("unknown error")
-            );
-            failed = true;
-        }
+        op_results.push(run_operation(&mut graph, op, i, rollback_ops.len()));
     }
-
-    let finished_at = Utc::now();
-    let result = if failed {
-        ApplyResult::PartialFailure
-    } else {
-        ApplyResult::Success
-    };
+    let failed = op_results.iter().any(|r| !r.success);
 
     // Create audit entry for the undo
-    let audit_entry = AuditEntry {
+    graph.audit.entries.push(AuditEntry {
         kind: "AuditEntry".into(),
         id: format!("audit:undo:{}:{}", plan.id, started_at.timestamp()),
         plan_id: plan.id.clone(),
-        result,
+        result: if failed {
+            ApplyResult::PartialFailure
+        } else {
+            ApplyResult::Success
+        },
         op_results,
         started_at,
-        finished_at,
-        applied_by,
+        finished_at: Utc::now(),
+        applied_by: current_user("unknown"),
         auto_rollback_triggered: false,
         rollback_plan_id: None,
         health_check_passed: None,
         notes: vec!["Manual undo operation".into()],
-    };
-
-    graph.audit.entries.push(audit_entry);
+    });
 
     // Update plan status back to draft
     if !failed {
@@ -331,11 +260,45 @@ fn run_undo(data_dir: &Path, plan_name: Option<String>, args: ApplyArgs) -> Resu
     Ok(())
 }
 
+fn print_operations(ops: &[PlanOp]) {
+    for (i, op) in ops.iter().enumerate() {
+        println!("  {}. {}", i + 1, op.description());
+    }
+}
+
+/// Execute one operation of a run, and report how it went
+fn run_operation(
+    graph: &mut EcosystemGraph,
+    op: &PlanOp,
+    op_index: usize,
+    op_count: usize,
+) -> OpResult {
+    println!("  [{}/{}] {}", op_index + 1, op_count, op.description());
+
+    let error = execute_operation(graph, op).err().map(|e| e.to_string());
+    match &error {
+        None => println!("       OK"),
+        Some(e) => println!("       FAILED: {e}"),
+    }
+
+    OpResult {
+        op_index,
+        success: error.is_none(),
+        error,
+        executed_at: Utc::now(),
+    }
+}
+
+/// The user running the command, for the records it leaves
+fn current_user(default: &str) -> String {
+    std::env::var("USER").unwrap_or_else(|_| default.into())
+}
+
 /// Show audit log
-fn run_audit_log(data_dir: &Path, plan_name: Option<String>) -> Result<()> {
+fn run_audit_log(data_dir: &Path, plan_name: Option<&str>) -> Result<()> {
     let graph = EcosystemGraph::load(data_dir).context("Failed to load ecosystem graph")?;
 
-    let entries: Vec<_> = if let Some(ref plan_id) = plan_name {
+    let entries: Vec<_> = if let Some(plan_id) = plan_name {
         graph
             .audit
             .entries
@@ -372,15 +335,12 @@ fn run_audit_log(data_dir: &Path, plan_name: Option<String>) -> Result<()> {
 
         let success_count = entry.op_results.iter().filter(|r| r.success).count();
         let fail_count = entry.op_results.len() - success_count;
-        println!(
-            "Operations: {} succeeded, {} failed",
-            success_count, fail_count
-        );
+        println!("Operations: {success_count} succeeded, {fail_count} failed");
 
         if entry.auto_rollback_triggered {
             println!("Auto-rollback: triggered");
             if let Some(ref rb_id) = entry.rollback_plan_id {
-                println!("Rollback plan: {}", rb_id);
+                println!("Rollback plan: {rb_id}");
             }
         }
 
@@ -391,7 +351,7 @@ fn run_audit_log(data_dir: &Path, plan_name: Option<String>) -> Result<()> {
         if !entry.notes.is_empty() {
             println!("Notes:");
             for note in &entry.notes {
-                println!("  - {}", note);
+                println!("  - {note}");
             }
         }
 
@@ -417,74 +377,13 @@ fn try_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
             binding_id,
             consumer_id,
             slot_id,
-            from_provider_id: _,
             to_provider_id,
             ..
         } => {
-            // Remove old binding
-            let initial_len = graph.slots.bindings.len();
-            graph.slots.bindings.retain(|b| b.id != *binding_id);
-
-            if graph.slots.bindings.len() == initial_len {
-                // Binding wasn't found by ID, try to find by slot/consumer
-                graph
-                    .slots
-                    .bindings
-                    .retain(|b| !(b.slot_id == *slot_id && b.consumer_id == *consumer_id));
-            }
-
-            // Create new binding
-            let provider = graph
-                .slots
-                .providers
-                .iter()
-                .find(|p| p.id == *to_provider_id)
-                .ok_or_else(|| anyhow!("Provider not found: {}", to_provider_id))?;
-
-            // Check compatibility
-            let slot = graph
-                .slots
-                .slots
-                .iter()
-                .find(|s| s.id == *slot_id)
-                .ok_or_else(|| anyhow!("Slot not found: {}", slot_id))?;
-
-            // Version compatibility check
-            if slot.interface_version != provider.interface_version {
-                return Err(anyhow!(
-                    "Version mismatch: slot requires {:?}, provider has {:?}",
-                    slot.interface_version,
-                    provider.interface_version
-                ));
-            }
-
-            // Capability check
-            for cap in &slot.required_capabilities {
-                if !provider.capabilities.contains(cap) {
-                    return Err(anyhow!(
-                        "Missing capability: provider lacks required '{}'",
-                        cap
-                    ));
-                }
-            }
-
-            let new_binding = SlotBinding {
-                kind: "SlotBinding".into(),
-                id: format!(
-                    "binding:{}:{}:{}",
-                    slot_id.split(':').last().unwrap_or("slot"),
-                    consumer_id.split(':').last().unwrap_or("consumer"),
-                    to_provider_id.split(':').last().unwrap_or("provider")
-                ),
-                slot_id: slot_id.clone(),
-                consumer_id: consumer_id.clone(),
-                provider_id: to_provider_id.clone(),
-                mode: BindingMode::Manual,
-                created_at: Utc::now(),
-                created_by: std::env::var("USER").unwrap_or_else(|_| "apply".into()),
-            };
-
-            graph.slots.bindings.push(new_binding);
+            remove_binding(graph, binding_id, slot_id, consumer_id);
+            check_provider(graph, slot_id, to_provider_id)?;
+            let binding = new_binding(slot_id, consumer_id, to_provider_id);
+            graph.slots.bindings.push(binding);
             Ok(())
         }
         PlanOp::CreateBinding {
@@ -503,22 +402,7 @@ fn try_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
                 return Err(anyhow!("Binding already exists for this slot/consumer"));
             }
 
-            let binding = SlotBinding {
-                kind: "SlotBinding".into(),
-                id: format!(
-                    "binding:{}:{}:{}",
-                    slot_id.split(':').last().unwrap_or("slot"),
-                    consumer_id.split(':').last().unwrap_or("consumer"),
-                    provider_id.split(':').last().unwrap_or("provider")
-                ),
-                slot_id: slot_id.clone(),
-                consumer_id: consumer_id.clone(),
-                provider_id: provider_id.clone(),
-                mode: BindingMode::Manual,
-                created_at: Utc::now(),
-                created_by: std::env::var("USER").unwrap_or_else(|_| "apply".into()),
-            };
-
+            let binding = new_binding(slot_id, consumer_id, provider_id);
             graph.slots.bindings.push(binding);
             Ok(())
         }
@@ -528,20 +412,7 @@ fn try_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
             slot_id,
             ..
         } => {
-            let initial_len = graph.slots.bindings.len();
-
-            // Try to remove by binding_id first
-            graph.slots.bindings.retain(|b| b.id != *binding_id);
-
-            if graph.slots.bindings.len() == initial_len {
-                // Binding wasn't found by ID, try by slot/consumer
-                graph
-                    .slots
-                    .bindings
-                    .retain(|b| !(b.slot_id == *slot_id && b.consumer_id == *consumer_id));
-            }
-
-            if graph.slots.bindings.len() == initial_len {
+            if !remove_binding(graph, binding_id, slot_id, consumer_id) {
                 return Err(anyhow!("Binding not found"));
             }
             Ok(())
@@ -555,14 +426,85 @@ fn try_operation(graph: &mut EcosystemGraph, op: &PlanOp) -> Result<()> {
         } => {
             // File changes are recorded but not executed automatically
             // This is a safety measure - actual file operations should be done manually
-            println!(
-                "       [FILE] {:?} {} in {}",
-                change_type, file_path, repo_id
-            );
+            println!("       [FILE] {change_type:?} {file_path} in {repo_id}");
             println!("       Note: File changes require manual execution");
             Ok(())
         }
     }
+}
+
+/// Remove a binding by its ID or, if no binding has that ID, by its slot and
+/// consumer. Returns whether anything was removed.
+fn remove_binding(
+    graph: &mut EcosystemGraph,
+    binding_id: &str,
+    slot_id: &str,
+    consumer_id: &str,
+) -> bool {
+    let bindings = &mut graph.slots.bindings;
+    let initial_len = bindings.len();
+
+    bindings.retain(|b| b.id != binding_id);
+    if bindings.len() == initial_len {
+        bindings.retain(|b| !(b.slot_id == slot_id && b.consumer_id == consumer_id));
+    }
+    bindings.len() < initial_len
+}
+
+/// Check that a provider exists and meets the slot's version and capabilities
+fn check_provider(graph: &EcosystemGraph, slot_id: &str, provider_id: &str) -> Result<()> {
+    let provider = graph
+        .slots
+        .providers
+        .iter()
+        .find(|p| p.id == provider_id)
+        .ok_or_else(|| anyhow!("Provider not found: {provider_id}"))?;
+    let slot = graph
+        .slots
+        .slots
+        .iter()
+        .find(|s| s.id == slot_id)
+        .ok_or_else(|| anyhow!("Slot not found: {slot_id}"))?;
+
+    if slot.interface_version != provider.interface_version {
+        return Err(anyhow!(
+            "Version mismatch: slot requires {:?}, provider has {:?}",
+            slot.interface_version,
+            provider.interface_version
+        ));
+    }
+
+    let mut required = slot.required_capabilities.iter();
+    if let Some(cap) = required.find(|cap| !provider.capabilities.contains(cap)) {
+        return Err(anyhow!(
+            "Missing capability: provider lacks required '{cap}'"
+        ));
+    }
+    Ok(())
+}
+
+fn new_binding(slot_id: &str, consumer_id: &str, provider_id: &str) -> SlotBinding {
+    SlotBinding {
+        kind: "SlotBinding".into(),
+        id: binding_id(slot_id, consumer_id, provider_id),
+        slot_id: slot_id.into(),
+        consumer_id: consumer_id.into(),
+        provider_id: provider_id.into(),
+        mode: BindingMode::Manual,
+        created_at: Utc::now(),
+        created_by: current_user("apply"),
+    }
+}
+
+/// The ID that a binding made by a plan gets
+fn binding_id(slot_id: &str, consumer_id: &str, provider_id: &str) -> String {
+    let last = |id: &str| id.split(':').next_back().unwrap_or_default().to_string();
+    format!(
+        "binding:{}:{}:{}",
+        last(slot_id),
+        last(consumer_id),
+        last(provider_id)
+    )
 }
 
 /// Generate a reverse operation for rollback
@@ -583,7 +525,7 @@ fn reverse_operation(op: &PlanOp) -> Option<PlanOp> {
             from_provider_id: to_provider_id.clone(), // Swap
             to_provider_id: from_provider_id.clone(), // Swap
             risk: *risk,
-            reason: format!("Rollback: {}", reason),
+            reason: format!("Rollback: {reason}"),
         }),
         PlanOp::CreateBinding {
             consumer_id,
@@ -592,17 +534,12 @@ fn reverse_operation(op: &PlanOp) -> Option<PlanOp> {
             risk,
             reason,
         } => Some(PlanOp::RemoveBinding {
-            binding_id: format!(
-                "binding:{}:{}:{}",
-                slot_id.split(':').last().unwrap_or("slot"),
-                consumer_id.split(':').last().unwrap_or("consumer"),
-                provider_id.split(':').last().unwrap_or("provider")
-            ),
+            binding_id: binding_id(slot_id, consumer_id, provider_id),
             consumer_id: consumer_id.clone(),
             slot_id: slot_id.clone(),
             provider_id: provider_id.clone(),
             risk: *risk,
-            reason: format!("Rollback: {}", reason),
+            reason: format!("Rollback: {reason}"),
         }),
         PlanOp::RemoveBinding {
             binding_id: _,
@@ -616,7 +553,7 @@ fn reverse_operation(op: &PlanOp) -> Option<PlanOp> {
             slot_id: slot_id.clone(),
             provider_id: provider_id.clone(),
             risk: *risk,
-            reason: format!("Rollback: {}", reason),
+            reason: format!("Rollback: {reason}"),
         }),
         PlanOp::GraphChange {
             change,
@@ -627,7 +564,7 @@ fn reverse_operation(op: &PlanOp) -> Option<PlanOp> {
             change: undo.clone(),
             undo: change.clone(),
             risk: *risk,
-            reason: format!("Rollback: {}", reason),
+            reason: format!("Rollback: {reason}"),
         }),
         PlanOp::FileChange { .. } => {
             // File changes can't be automatically reversed
@@ -645,7 +582,7 @@ fn execute_rollback(
     let rollback_ops: Vec<PlanOp> = plan.operations[..failed_index]
         .iter()
         .rev()
-        .filter_map(|op| reverse_operation(op))
+        .filter_map(reverse_operation)
         .collect();
 
     let rollback_id = format!("rollback:{}:{}", plan.id, Utc::now().timestamp());
@@ -660,8 +597,8 @@ fn execute_rollback(
             rollback_ops.len(),
             op.description()
         );
-        if let Err(e) = execute_operation(graph, &op) {
-            println!("       ROLLBACK FAILED: {}", e);
+        if let Err(e) = execute_operation(graph, op) {
+            println!("       ROLLBACK FAILED: {e}");
             return Err(anyhow!("Rollback failed at step {}: {}", i + 1, e));
         }
         println!("       OK");

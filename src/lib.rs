@@ -181,7 +181,7 @@ pub mod types {
     /// originate structural edges.
     #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct ExternalSeam {
-        /// Always "ExternalSeam"
+        /// Always "`ExternalSeam`"
         pub kind: String,
         /// Unique identifier: seam:<system>:<slug>
         pub id: String,
@@ -299,7 +299,7 @@ pub mod types {
     pub struct Component {
         /// Always "Component"
         pub kind: String,
-        /// Unique identifier: comp:<repo_id>#<name>
+        /// Unique identifier: comp:<`repo_id`>#<name>
         pub id: String,
         /// Parent repository ID
         pub repo_id: String,
@@ -562,7 +562,7 @@ pub mod types {
     /// Aspect annotation on a node or edge
     #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct AspectAnnotation {
-        /// Always "AspectAnnotation"
+        /// Always "`AspectAnnotation`"
         pub kind: String,
         /// Unique identifier
         pub id: String,
@@ -663,7 +663,7 @@ pub mod types {
     /// Change set for a scenario
     #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct ChangeSet {
-        /// Always "ChangeSet"
+        /// Always "`ChangeSet`"
         pub kind: String,
         /// Parent scenario ID
         pub scenario_id: String,
@@ -738,7 +738,7 @@ pub mod types {
     pub struct Provider {
         /// Always "Provider"
         pub kind: String,
-        /// Unique identifier: provider:<slot_id>:<name>
+        /// Unique identifier: provider:<`slot_id>`:<name>
         pub id: String,
         /// Human-readable name
         pub name: String,
@@ -791,9 +791,9 @@ pub mod types {
     /// This represents "repo X uses provider Y for slot Z"
     #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct SlotBinding {
-        /// Always "SlotBinding"
+        /// Always "`SlotBinding`"
         pub kind: String,
-        /// Unique identifier: binding:<consumer_id>:<slot_id>
+        /// Unique identifier: binding:<`consumer_id>`:<`slot_id`>
         pub id: String,
         /// Consumer repository ID
         pub consumer_id: String,
@@ -813,12 +813,9 @@ pub mod types {
         /// Generate a deterministic binding ID
         #[must_use]
         pub fn generate_id(consumer_id: &str, slot_id: &str) -> String {
-            let consumer_short = consumer_id
-                .replace("repo:", "")
-                .replace('/', "-")
-                .replace(':', "-");
+            let consumer_short = consumer_id.replace("repo:", "").replace(['/', ':'], "-");
             let slot_short = slot_id.replace("slot:", "");
-            format!("binding:{}:{}", consumer_short, slot_short)
+            format!("binding:{consumer_short}:{slot_short}")
         }
     }
 
@@ -953,7 +950,7 @@ pub mod types {
                             slot.interface_version, provider.interface_version
                         )
                     } else {
-                        format!("Missing capabilities: {:?}", caps_missing)
+                        format!("Missing capabilities: {caps_missing:?}")
                     };
 
                     CompatibilityResult {
@@ -969,14 +966,14 @@ pub mod types {
                     version_match: false,
                     capabilities_satisfied: vec![],
                     capabilities_missing: vec![],
-                    reason: format!("Slot not found: {}", slot_id),
+                    reason: format!("Slot not found: {slot_id}"),
                 },
                 (_, None) => CompatibilityResult {
                     compatible: false,
                     version_match: false,
                     capabilities_satisfied: vec![],
                     capabilities_missing: vec![],
-                    reason: format!("Provider not found: {}", provider_id),
+                    reason: format!("Provider not found: {provider_id}"),
                 },
             }
         }
@@ -989,8 +986,10 @@ pub mod types {
     /// Risk level for plan operations
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "lowercase")]
+    #[derive(Default)]
     pub enum RiskLevel {
         /// Low risk - safe to apply
+        #[default]
         Low,
         /// Medium risk - review recommended
         Medium,
@@ -998,12 +997,6 @@ pub mod types {
         High,
         /// Critical risk - may cause breakage
         Critical,
-    }
-
-    impl Default for RiskLevel {
-        fn default() -> Self {
-            RiskLevel::Low
-        }
     }
 
     /// Individual operation in a plan
@@ -1071,9 +1064,9 @@ pub mod types {
         /// Make a scenario's change to the graph
         GraphChange {
             /// The change to make
-            change: ChangeOp,
+            change: Box<ChangeOp>,
             /// The change that restores the state seen when planning
-            undo: ChangeOp,
+            undo: Box<ChangeOp>,
             /// Risk level
             risk: RiskLevel,
             /// Reason for the change
@@ -1086,11 +1079,11 @@ pub mod types {
         #[must_use]
         pub fn risk(&self) -> RiskLevel {
             match self {
-                PlanOp::SwitchBinding { risk, .. } => *risk,
-                PlanOp::CreateBinding { risk, .. } => *risk,
-                PlanOp::RemoveBinding { risk, .. } => *risk,
-                PlanOp::FileChange { risk, .. } => *risk,
-                PlanOp::GraphChange { risk, .. } => *risk,
+                PlanOp::SwitchBinding { risk, .. }
+                | PlanOp::CreateBinding { risk, .. }
+                | PlanOp::RemoveBinding { risk, .. }
+                | PlanOp::FileChange { risk, .. }
+                | PlanOp::GraphChange { risk, .. } => *risk,
             }
         }
 
@@ -1106,8 +1099,7 @@ pub mod types {
                     ..
                 } => {
                     format!(
-                        "Switch {}'s {} binding: {} → {}",
-                        consumer_id, slot_id, from_provider_id, to_provider_id
+                        "Switch {consumer_id}'s {slot_id} binding: {from_provider_id} → {to_provider_id}"
                     )
                 }
                 PlanOp::CreateBinding {
@@ -1116,17 +1108,14 @@ pub mod types {
                     provider_id,
                     ..
                 } => {
-                    format!(
-                        "Create binding: {} uses {} via {}",
-                        consumer_id, slot_id, provider_id
-                    )
+                    format!("Create binding: {consumer_id} uses {slot_id} via {provider_id}")
                 }
                 PlanOp::RemoveBinding {
                     consumer_id,
                     slot_id,
                     ..
                 } => {
-                    format!("Remove binding: {} no longer uses {}", consumer_id, slot_id)
+                    format!("Remove binding: {consumer_id} no longer uses {slot_id}")
                 }
                 PlanOp::FileChange {
                     repo_id,
@@ -1134,7 +1123,7 @@ pub mod types {
                     change_type,
                     ..
                 } => {
-                    format!("{:?} {} in {}", change_type, file_path, repo_id)
+                    format!("{change_type:?} {file_path} in {repo_id}")
                 }
                 PlanOp::GraphChange { change, .. } => change.description(),
             }
@@ -1156,8 +1145,10 @@ pub mod types {
     /// Plan status
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "lowercase")]
+    #[derive(Default)]
     pub enum PlanStatus {
         /// Plan is being drafted
+        #[default]
         Draft,
         /// Plan is ready for review
         Ready,
@@ -1167,12 +1158,6 @@ pub mod types {
         RolledBack,
         /// Plan was cancelled
         Cancelled,
-    }
-
-    impl Default for PlanStatus {
-        fn default() -> Self {
-            PlanStatus::Draft
-        }
     }
 
     /// A plan for making changes to the ecosystem
@@ -1210,7 +1195,7 @@ pub mod types {
         pub fn generate_id(scenario_id: &str) -> String {
             let scenario_short = scenario_id.replace("scenario:", "");
             let timestamp = Utc::now().format("%Y%m%d%H%M%S");
-            format!("plan:{}:{}", scenario_short, timestamp)
+            format!("plan:{scenario_short}:{timestamp}")
         }
 
         /// Calculate overall risk from operations
@@ -1440,9 +1425,9 @@ pub mod types {
     /// Audit log entry for a plan application
     #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct AuditEntry {
-        /// Always "AuditEntry"
+        /// Always "`AuditEntry`"
         pub kind: String,
-        /// Unique identifier: audit:<plan_id>:<timestamp>
+        /// Unique identifier: audit:<`plan_id>`:<timestamp>
         pub id: String,
         /// Plan that was applied
         pub plan_id: String,
@@ -1472,7 +1457,7 @@ pub mod types {
         pub fn generate_id(plan_id: &str) -> String {
             let plan_short = plan_id.replace("plan:", "");
             let timestamp = Utc::now().format("%Y%m%d%H%M%S");
-            format!("audit:{}:{}", plan_short, timestamp)
+            format!("audit:{plan_short}:{timestamp}")
         }
 
         /// Count successful operations

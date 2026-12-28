@@ -138,7 +138,7 @@ fn test_scan_with_single_repo() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     // Should mention the repo or at least show some scanning happened
     assert!(
-        stdout.len() > 0 || String::from_utf8_lossy(&output.stderr).len() > 0,
+        !stdout.is_empty() || !String::from_utf8_lossy(&output.stderr).is_empty(),
         "Scan should produce output"
     );
 }
@@ -216,7 +216,7 @@ fn test_scan_json_output() {
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     // If there's output, it should be valid JSON-like
-    if stdout.len() > 0 && !stdout.starts_with("scanning") {
+    if !stdout.is_empty() && !stdout.starts_with("scanning") {
         // Try to verify it looks like JSON
         assert!(
             stdout.contains('{') || stdout.contains('['),
@@ -236,7 +236,7 @@ fn test_scan_nonexistent_path() {
     // Should fail gracefully
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        !output.status.success() || stderr.len() > 0,
+        !output.status.success() || !stderr.is_empty(),
         "Scan should fail or warn on nonexistent path"
     );
 }
@@ -291,15 +291,9 @@ fn test_malformed_config_error() {
         .output()
         .expect("Failed to run with bad config");
 
-    // Either should fail or silently ignore malformed config (depending on implementation)
-    // The key is it shouldn't crash
-    let _stderr = String::from_utf8_lossy(&output.stderr);
-    // Just verify command ran without panic
-    assert!(
-        true,
-        "Command should complete without panic (exit status: {})",
-        output.status
-    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("bad.toml"), "{stderr}");
 }
 
 #[test]
@@ -312,15 +306,9 @@ fn test_missing_config_file() {
         .output()
         .expect("Failed to run with missing config");
 
-    // Should either fail or succeed depending on whether config is required
-    // The key is it shouldn't crash or panic
-    let _stderr = String::from_utf8_lossy(&output.stderr);
-    // Just verify command ran
-    assert!(
-        true,
-        "Command should complete without panic (exit status: {})",
-        output.status
-    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("Config file not found"), "{stderr}");
 }
 
 // =============================================================================

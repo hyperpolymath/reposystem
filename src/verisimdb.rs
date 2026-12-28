@@ -78,13 +78,13 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use tracing::{debug, warn};
 
-/// Name of the environment variable carrying the VeriSimDB base URL.
+/// Name of the environment variable carrying the `VeriSimDB` base URL.
 const VERISIMDB_URL_ENV: &str = "VERISIMDB_URL";
 
 /// Default base URL when the environment variable is not set.
 const VERISIMDB_URL_DEFAULT: &str = "http://localhost:8080";
 
-/// VeriSimDB API path prefix.
+/// `VeriSimDB` API path prefix.
 const API_PREFIX: &str = "/api/v1";
 
 // Collection names — one per former JSON file.
@@ -94,7 +94,7 @@ const COL_SLOTS: &str = "reposystem:slots";
 const COL_PLANS: &str = "reposystem:plans";
 const COL_AUDIT: &str = "reposystem:audit";
 
-/// Synchronous HTTP client for VeriSimDB.
+/// Synchronous HTTP client for `VeriSimDB`.
 ///
 /// Uses `reqwest::blocking` so it can be called from non-async contexts
 /// (the reposystem CLI is currently synchronous Tokio via `#[tokio::main]`
@@ -130,7 +130,7 @@ impl VeriSimDbClient {
         format!("{}{}/{}/{}", self.base_url, API_PREFIX, collection, id)
     }
 
-    /// PUT a serialisable document to VeriSimDB.
+    /// PUT a serialisable document to `VeriSimDB`.
     /// Returns `Ok(())` on 200/201/204, `Err` on non-2xx or network error.
     fn put<T: Serialize>(&self, collection: &str, id: &str, doc: &T) -> Result<()> {
         let url = self.url(collection, id);
@@ -151,7 +151,7 @@ impl VeriSimDbClient {
         }
     }
 
-    /// GET a document from VeriSimDB. Returns `Ok(None)` on 404.
+    /// GET a document from `VeriSimDB`. Returns `Ok(None)` on 404.
     fn get_raw(&self, collection: &str, id: &str) -> Result<Option<String>> {
         let url = self.url(collection, id);
         let response = self
@@ -177,7 +177,7 @@ impl VeriSimDbClient {
 
     // ── Public persistence API ─────────────────────────────────────────────
 
-    /// Save all five stores to VeriSimDB.
+    /// Save all five stores to `VeriSimDB`.
     ///
     /// Each store is saved as a snapshot document plus individual records for
     /// repos and edges (enabling future fine-grained queries).
@@ -233,10 +233,13 @@ impl VeriSimDbClient {
         }
     }
 
-    /// Attempt to load `GraphStore` from VeriSimDB (`reposystem:graph/snapshot`).
+    /// Attempt to load `GraphStore` from `VeriSimDB` (`reposystem:graph/snapshot`).
     ///
-    /// Returns `Ok(None)` when VeriSimDB is unavailable or the snapshot is
+    /// Returns `Ok(None)` when `VeriSimDB` is unavailable or the snapshot is
     /// absent, allowing the caller to fall back to the flat JSON file.
+    ///
+    /// # Errors
+    /// Returns an error if a snapshot was found but cannot be parsed.
     pub fn load_graph(&self) -> Result<Option<GraphStore>> {
         match self.get_raw(COL_GRAPH, "snapshot") {
             Ok(Some(json)) => {
@@ -252,7 +255,10 @@ impl VeriSimDbClient {
         }
     }
 
-    /// Attempt to load `AspectStore` from VeriSimDB.
+    /// Attempt to load `AspectStore` from `VeriSimDB`.
+    ///
+    /// # Errors
+    /// Returns an error if a snapshot was found but cannot be parsed.
     pub fn load_aspects(&self) -> Result<Option<AspectStore>> {
         match self.get_raw(COL_ASPECTS, "snapshot") {
             Ok(Some(json)) => {
@@ -268,7 +274,10 @@ impl VeriSimDbClient {
         }
     }
 
-    /// Attempt to load `SlotStore` from VeriSimDB.
+    /// Attempt to load `SlotStore` from `VeriSimDB`.
+    ///
+    /// # Errors
+    /// Returns an error if a snapshot was found but cannot be parsed.
     pub fn load_slots(&self) -> Result<Option<SlotStore>> {
         match self.get_raw(COL_SLOTS, "snapshot") {
             Ok(Some(json)) => {
@@ -284,7 +293,10 @@ impl VeriSimDbClient {
         }
     }
 
-    /// Attempt to load `PlanStore` from VeriSimDB.
+    /// Attempt to load `PlanStore` from `VeriSimDB`.
+    ///
+    /// # Errors
+    /// Returns an error if a snapshot was found but cannot be parsed.
     pub fn load_plans(&self) -> Result<Option<PlanStore>> {
         match self.get_raw(COL_PLANS, "snapshot") {
             Ok(Some(json)) => {
@@ -300,7 +312,10 @@ impl VeriSimDbClient {
         }
     }
 
-    /// Attempt to load `AuditStore` from VeriSimDB.
+    /// Attempt to load `AuditStore` from `VeriSimDB`.
+    ///
+    /// # Errors
+    /// Returns an error if a snapshot was found but cannot be parsed.
     pub fn load_audit(&self) -> Result<Option<AuditStore>> {
         match self.get_raw(COL_AUDIT, "snapshot") {
             Ok(Some(json)) => {

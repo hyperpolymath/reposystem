@@ -20,6 +20,10 @@ pub struct PlanArgs {
 }
 
 /// Run the plan command
+///
+/// # Errors
+/// Returns an error if the action or its arguments are not valid, or if the
+/// graph cannot be loaded or saved.
 pub fn run(action: &str, name: Option<String>, args: PlanArgs) -> Result<()> {
     let data_dir = crate::commands::data_dir()?;
 
@@ -30,10 +34,7 @@ pub fn run(action: &str, name: Option<String>, args: PlanArgs) -> Result<()> {
         "diff" => show_diff(&data_dir, name),
         "rollback" => generate_rollback(&data_dir, name),
         "delete" => delete_plan(&data_dir, name),
-        _ => bail!(
-            "Unknown action: {}. Use create, list, show, diff, rollback, or delete",
-            action
-        ),
+        _ => bail!("Unknown action: {action}. Use create, list, show, diff, rollback, or delete"),
     }
 }
 
@@ -51,7 +52,7 @@ fn create_plan(data_dir: &Path, args: PlanArgs) -> Result<()> {
         .scenarios
         .iter()
         .find(|s| s.id == scenario_id || s.name == scenario_id)
-        .ok_or_else(|| anyhow::anyhow!("Scenario not found: {}", scenario_id))?;
+        .ok_or_else(|| anyhow::anyhow!("Scenario not found: {scenario_id}"))?;
 
     let scenario_id = scenario.id.clone();
     let scenario_name = scenario.name.clone();
@@ -65,7 +66,7 @@ fn create_plan(data_dir: &Path, args: PlanArgs) -> Result<()> {
     // Create the plan
     let plan_name = args
         .name
-        .unwrap_or_else(|| format!("Plan for {}", scenario_name));
+        .unwrap_or_else(|| format!("Plan for {scenario_name}"));
     let plan = Plan {
         kind: "Plan".into(),
         id: Plan::generate_id(&scenario_id),
@@ -92,7 +93,7 @@ fn create_plan(data_dir: &Path, args: PlanArgs) -> Result<()> {
     graph.save(data_dir)?;
 
     println!("Created plan: {} ({})", plan_name, plan.id);
-    println!("  Scenario: {}", scenario_id);
+    println!("  Scenario: {scenario_id}");
     println!("  Operations: {}", plan.operations.len());
     println!("  Overall risk: {:?}", plan.overall_risk);
     println!();
@@ -113,8 +114,8 @@ fn generate_plan_operations(graph: &EcosystemGraph, scenario_id: &str) -> Result
                 ChangeOp::RemoveEdge { .. } => RiskLevel::Medium,
                 _ => RiskLevel::Low,
             },
-            change,
-            undo,
+            change: Box::new(change),
+            undo: Box::new(undo),
             reason: format!("Part of {scenario_id}"),
         })
         .collect();
@@ -234,10 +235,10 @@ fn assess_binding_switch_risk(
 
     // Check for security aspects on the providers
     for annotation in &graph.aspects.annotations {
-        if annotation.target == from_provider.id || annotation.target == to_provider.id {
-            if annotation.polarity == crate::types::Polarity::Risk {
-                risk_score += annotation.weight as i32;
-            }
+        if (annotation.target == from_provider.id || annotation.target == to_provider.id)
+            && annotation.polarity == crate::types::Polarity::Risk
+        {
+            risk_score += i32::from(annotation.weight);
         }
     }
 
@@ -337,7 +338,7 @@ fn show_plan(data_dir: &Path, name: Option<String>) -> Result<()> {
         .plans
         .iter()
         .find(|p| p.id == plan_id || p.name == plan_id)
-        .ok_or_else(|| anyhow::anyhow!("Plan not found: {}", plan_id))?;
+        .ok_or_else(|| anyhow::anyhow!("Plan not found: {plan_id}"))?;
 
     println!("Plan: {}", plan.name);
     println!("  ID: {}", plan.id);
@@ -350,7 +351,7 @@ fn show_plan(data_dir: &Path, name: Option<String>) -> Result<()> {
         plan.created_by
     );
     if let Some(desc) = &plan.description {
-        println!("  Description: {}", desc);
+        println!("  Description: {desc}");
     }
     println!();
 
@@ -375,7 +376,7 @@ fn show_plan(data_dir: &Path, name: Option<String>) -> Result<()> {
         println!();
         println!("  Risk Summary:");
         for (level, count) in &summary {
-            println!("    {}: {}", level, count);
+            println!("    {level}: {count}");
         }
     }
 
@@ -393,7 +394,7 @@ fn show_diff(data_dir: &Path, name: Option<String>) -> Result<()> {
         .plans
         .iter()
         .find(|p| p.id == plan_id || p.name == plan_id)
-        .ok_or_else(|| anyhow::anyhow!("Plan not found: {}", plan_id))?;
+        .ok_or_else(|| anyhow::anyhow!("Plan not found: {plan_id}"))?;
 
     let diff = graph.plans.get_diff(&plan.id);
 
@@ -417,7 +418,7 @@ fn show_diff(data_dir: &Path, name: Option<String>) -> Result<()> {
                 println!("    +{} -{}", fd.lines_added, fd.lines_removed);
                 if !fd.diff.is_empty() {
                     for line in fd.diff.lines().take(10) {
-                        println!("    {}", line);
+                        println!("    {line}");
                     }
                     if fd.diff.lines().count() > 10 {
                         println!("    ... ({} more lines)", fd.diff.lines().count() - 10);
@@ -438,39 +439,39 @@ fn show_diff(data_dir: &Path, name: Option<String>) -> Result<()> {
                 reason,
                 ..
             } => {
-                println!("   From: {}", from_provider_id);
-                println!("   To:   {}", to_provider_id);
-                println!("   Reason: {}", reason);
+                println!("   From: {from_provider_id}");
+                println!("   To:   {to_provider_id}");
+                println!("   Reason: {reason}");
             }
             PlanOp::CreateBinding {
                 provider_id,
                 reason,
                 ..
             } => {
-                println!("   Provider: {}", provider_id);
-                println!("   Reason: {}", reason);
+                println!("   Provider: {provider_id}");
+                println!("   Reason: {reason}");
             }
             PlanOp::RemoveBinding {
                 provider_id,
                 reason,
                 ..
             } => {
-                println!("   Was: {}", provider_id);
-                println!("   Reason: {}", reason);
+                println!("   Was: {provider_id}");
+                println!("   Reason: {reason}");
             }
-            PlanOp::GraphChange { reason, .. } => println!("   Reason: {}", reason),
+            PlanOp::GraphChange { reason, .. } => println!("   Reason: {reason}"),
             PlanOp::FileChange {
                 file_path,
                 change_type,
                 diff,
                 ..
             } => {
-                println!("   File: {}", file_path);
-                println!("   Change: {:?}", change_type);
+                println!("   File: {file_path}");
+                println!("   Change: {change_type:?}");
                 if let Some(d) = diff {
                     println!("   Diff preview:");
                     for line in d.lines().take(5) {
-                        println!("     {}", line);
+                        println!("     {line}");
                     }
                 }
             }
@@ -494,7 +495,7 @@ fn generate_rollback(data_dir: &Path, name: Option<String>) -> Result<()> {
         .plans
         .iter()
         .find(|p| p.id == plan_id || p.name == plan_id)
-        .ok_or_else(|| anyhow::anyhow!("Plan not found: {}", plan_id))?
+        .ok_or_else(|| anyhow::anyhow!("Plan not found: {plan_id}"))?
         .clone();
 
     // Generate rollback plan
@@ -518,10 +519,7 @@ fn generate_rollback(data_dir: &Path, name: Option<String>) -> Result<()> {
     graph.save(data_dir)?;
 
     println!();
-    println!(
-        "Rollback plan saved. Use 'reposystem plan show {}' to review.",
-        rollback_id
-    );
+    println!("Rollback plan saved. Use 'reposystem plan show {rollback_id}' to review.");
 
     Ok(())
 }
@@ -537,7 +535,7 @@ fn delete_plan(data_dir: &Path, name: Option<String>) -> Result<()> {
         .plans
         .iter()
         .position(|p| p.id == plan_id || p.name == plan_id)
-        .ok_or_else(|| anyhow::anyhow!("Plan not found: {}", plan_id))?;
+        .ok_or_else(|| anyhow::anyhow!("Plan not found: {plan_id}"))?;
 
     let plan = graph.plans.plans.remove(plan_idx);
 

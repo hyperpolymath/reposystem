@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   mirror:
-    uses: metadatastician/standards/.github/workflows/mirror-reusable.yml@6344044017233d335c60348a25b2e4f66d3a5c0f
+    uses: metadatastician/standards/.github/workflows/mirror-reusable.yml@fe1656a2e400e3da04e8308e9d8430f3b9b27609
     secrets:
       GITLAB_SSH_KEY: ${{ secrets.GITLAB_SSH_KEY }}
       BITBUCKET_SSH_KEY: ${{ secrets.BITBUCKET_SSH_KEY }}

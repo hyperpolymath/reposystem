@@ -9,14 +9,16 @@
 
 #![forbid(unsafe_code)]
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
+use anyhow::Context;
 use chrono::Utc;
 use gossamer_rs::App;
 use reposystem::graph::EcosystemGraph;
 use reposystem::types::{
-    AnnotationSource, AspectAnnotation, BindingMode, Channel, Edge, EdgeMeta, Group, Plan,
-    Polarity, Provider, ProviderType, RelationType, Slot, SlotBinding,
+    AnnotationSource, AspectAnnotation, BindingMode, Channel, Edge, EdgeMeta, Group, Polarity,
+    Provider, ProviderType, RelationType, Slot, SlotBinding,
 };
 use serde_json::{json, Value};
 
@@ -48,14 +50,30 @@ fn optional_str(payload: &Value, field: &str) -> Option<String> {
 }
 
 // =============================================================================
+// Data directory
+// =============================================================================
+
+/// Resolve the data directory the way the CLI does, so both see one graph:
+/// `REPOSYSTEM_DATA_DIR`, then `data_dir` in the config file, then the platform
+/// default.
+fn data_dir() -> anyhow::Result<PathBuf> {
+    let settings = reposystem::config::load(&reposystem::config::path(None))?;
+    match settings.data_dir {
+        Some(dir) if std::env::var_os("REPOSYSTEM_DATA_DIR").is_none() => Ok(dir),
+        _ => reposystem::commands::data_dir(),
+    }
+}
+
+// =============================================================================
 // Entry point
 // =============================================================================
 
-fn main() -> Result<(), gossamer_rs::Error> {
-    // Load graph from default location
-    let config = reposystem::config::load().unwrap_or_default();
-    let graph = EcosystemGraph::load(&config.data_dir)
-        .unwrap_or_else(|_| EcosystemGraph::new());
+fn main() -> anyhow::Result<()> {
+    // A graph that exists but cannot be read is fatal: starting empty would let
+    // `save_graph` overwrite it.
+    let dir = data_dir()?;
+    let graph = EcosystemGraph::load(&dir)
+        .with_context(|| format!("Failed to load graph from {}", dir.display()))?;
 
     // Shared graph state — leaked into a &'static reference so closures
     // can capture it without lifetime issues. The graph lives for the
@@ -144,15 +162,9 @@ fn main() -> Result<(), gossamer_rs::Error> {
                 _ => return Err(format!("Unknown relation type: {}", rel)),
             };
 
-            let edge_id = format!(
-                "edge:{}:{}",
-                &from[..8.min(from.len())],
-                &to[..8.min(to.len())]
-            );
-
             let edge = Edge {
                 kind: "Edge".into(),
-                id: edge_id,
+                id: Edge::generate_id(&from, &to, rel_type, Channel::Unknown, label.as_deref()),
                 from,
                 to,
                 rel: rel_type,
@@ -166,8 +178,7 @@ fn main() -> Result<(), gossamer_rs::Error> {
             };
 
             let mut g = graph.lock().unwrap();
-            g.add_edge(edge.clone())
-                .map_err(|e| e.to_string())?;
+            g.add_edge(edge.clone()).map_err(|e| e.to_string())?;
 
             Ok(serde_json::to_value(&edge).unwrap())
         }
@@ -430,8 +441,7 @@ fn main() -> Result<(), gossamer_rs::Error> {
     app.command("save_graph", {
         move |_payload| {
             let g = graph.lock().unwrap();
-            let config = reposystem::config::load().map_err(|e| e.to_string())?;
-            g.save(&config.data_dir).map_err(|e| e.to_string())?;
+            g.save(&dir).map_err(|e| e.to_string())?;
             Ok(json!(null))
         }
     });

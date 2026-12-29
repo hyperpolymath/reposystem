@@ -1,3 +1,36 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 = gui/
-ReScript + Deno web GUI providing a force-directed graph view of repository relationships with aspect overlays and scenario comparison panels.
+
+Desktop GUI for the repository graph: a https://github.com/metadatastician/gossamer[Gossamer]
+window whose Rust side registers the graph IPC commands (`src/main.rs`).
+
+== Status
+
+The Rust application builds and starts.
+*The web frontend does not build.*
+The window loads `http://localhost:1420`, and nothing in this repository serves
+it: the `.affine` files in `src/` are stubs, and the `*.res.js` files are old
+compiler output with no package manifest.
+
+== Build
+
+Native source builds are Linux only. You need:
+
+* Rust
+* Zig 0.15.2 exactly (on `PATH`, or named by `GOSSAMER_ZIG`)
+* `pkg-config` with the GTK 3 and WebKitGTK 4.1 development packages
+  (Debian/Ubuntu: `libgtk-3-dev libwebkit2gtk-4.1-dev`)
+
+[source,sh]
+----
+cd gui
+cargo build --locked
+----
+
+`gossamer-rs` is pinned to a commit in `Cargo.toml`.
+
+== Data directory
+
+The GUI reads the same graph as the CLI: `REPOSYSTEM_DATA_DIR`, then `data_dir`
+in the config file, then the platform default.
+If the graph exists but cannot be read, the GUI exits without writing to it.

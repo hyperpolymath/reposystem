@@ -76,7 +76,7 @@ jobs:
       - name: Test the frontend
         working-directory: gui/frontend/test
         run: |
-          bun install --frozen-lockfile
+          bun install --frozen-lockfile --ignore-scripts
           bun run test
 
       - name: Check and test the application

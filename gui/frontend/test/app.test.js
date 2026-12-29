@@ -240,6 +240,18 @@ test("a reload that fails leaves the changes marked unsaved", async () => {
   expect(await page.locator(".unsaved").textContent()).toBe("Unsaved changes");
 });
 
+test("the page runs no script but its own", async () => {
+  await open();
+  await page.locator(".stat-card").first().waitFor();
+  await page.evaluate(() => {
+    const script = document.createElement("script");
+    script.textContent = "window.ran = true";
+    document.body.append(script);
+  });
+  expect(await page.evaluate(() => window.ran)).toBeUndefined();
+  expect(problems.splice(0).join()).toContain("Content Security Policy");
+});
+
 test("searching narrows lists and dims the picture, whatever the case", async () => {
   await open();
   await page.locator("g.node").first().waitFor();

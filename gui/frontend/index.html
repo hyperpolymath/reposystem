@@ -4,16 +4,16 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '@SCRIPT_HASH@'; style-src '@STYLES_HASH@'">
   <title>Reposystem - Railway Yard</title>
   <style>
 @STYLES@
-  </style>
+</style>
 </head>
 <body>
   <div id="app"></div>
   <script type="module">
 @SCRIPT@
-  </script>
+</script>
 </body>
 </html>

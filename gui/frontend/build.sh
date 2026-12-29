@@ -14,7 +14,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 home=${AFFINESCRIPT_HOME:?set it to a checkout of hyperpolymath/affinescript}
 compiler=$home/_build/default/bin/main.exe
 runtime=$home/affinescript-tea/src
-[ -x "$compiler" ] || { echo "No compiler at $compiler: run dune build bin/main.exe there" >&2; exit 1; }
+[[ -x "$compiler" ]] || { echo "No compiler at $compiler: run dune build bin/main.exe there" >&2; exit 1; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -29,9 +29,16 @@ if grep -qi '</script' "$work/script.js" "$here/styles.css"; then
   exit 1
 fi
 
+# The page may run only this script and use only these styles: its policy names
+# their hashes. An element's text starts with the newline after its tag.
+hash() { { echo; cat "$1"; } | openssl dgst -sha256 -binary | base64; }
+
 mkdir -p "$here/../dist"
-sed -e "/^@STYLES@$/{r $here/styles.css
-d}" -e "/^@SCRIPT@$/{r $work/script.js
+sed -e "s|@SCRIPT_HASH@|sha256-$(hash "$work/script.js")|" \
+    -e "s|@STYLES_HASH@|sha256-$(hash "$here/styles.css")|" \
+    -e "/^@STYLES@$/{r $here/styles.css
+d}" \
+    -e "/^@SCRIPT@$/{r $work/script.js
 d}" "$here/index.html" > "$work/index.html"
 mv "$work/index.html" "$here/../dist/index.html"
 echo "Built gui/dist/index.html"

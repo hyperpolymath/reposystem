@@ -4,13 +4,21 @@
 Desktop GUI for the repository graph: a https://github.com/metadatastician/gossamer[Gossamer]
 window whose Rust side registers the graph IPC commands (`src/main.rs`).
 
-== Status
+== What it does
 
-The Rust application builds and starts.
-*The web frontend does not build.*
-The window loads `http://localhost:1420`, and nothing in this repository serves
-it: the `.affine` files in `src/` are stubs, and the `*.res.js` files are old
-compiler output with no package manifest.
+Shows the graph as a picture and as lists: repositories, edges, groups, aspect
+annotations, slots with their providers and bindings, and plans.
+You can add and remove edges, group members, annotations and bindings, and make
+groups, slots and providers.
+Edits stay in memory until you press *Save*. Plans are shown only; use the
+command line to create and apply them.
+
+== Layout
+
+* `src/`: the window and its commands, in Rust.
+* `frontend/src/`: the interface, in AffineScript, on the compiler's TEA (Elm-style) runtime.
+* `frontend/ipc_host.js`: the one function that AffineScript cannot provide, a call over Gossamer's IPC.
+* `dist/index.html`: the built interface, compiled into the program. It is generated, so it is not in git.
 
 == Build
 
@@ -20,14 +28,34 @@ Native source builds are Linux only. You need:
 * Zig 0.15.2 exactly (on `PATH`, or named by `GOSSAMER_ZIG`)
 * `pkg-config` with the GTK 3 and WebKitGTK 4.1 development packages
   (Debian/Ubuntu: `libgtk-3-dev libwebkit2gtk-4.1-dev`)
+* The AffineScript compiler, built from the commit in `frontend/affinescript.rev`
+  (needs OCaml 5.1 and opam; the released binaries are too old)
 
 [source,sh]
 ----
-cd gui
+git clone https://github.com/hyperpolymath/affinescript
+cd affinescript
+git checkout "$(cat ../reposystem/gui/frontend/affinescript.rev)"
+opam install . --deps-only
+opam exec -- dune build bin/main.exe
+export AFFINESCRIPT_HOME=$PWD
+
+cd ../reposystem/gui
+frontend/build.sh
 cargo build --locked
 ----
 
 `gossamer-rs` is pinned to a commit in `Cargo.toml`.
+
+== Test
+
+[source,sh]
+----
+cargo test --locked                          # the commands
+cd frontend/test && bun install && bun run test   # the interface, in Chromium
+----
+
+Set `CHROMIUM` to use a browser that is already installed.
 
 == Data directory
 

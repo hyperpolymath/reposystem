@@ -3198,6 +3198,7 @@ dependencies = [
  "reposystem",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

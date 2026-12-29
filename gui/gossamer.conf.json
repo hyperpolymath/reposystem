@@ -5,9 +5,7 @@
   "identifier": "com.hyperpolymath.reposystem",
   "build": {
     "frontendDist": "dist",
-    "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "deno task dev:frontend",
-    "beforeBuildCommand": "deno task build:frontend"
+    "beforeBuildCommand": "frontend/build.sh"
   },
   "app": {
     "windows": [

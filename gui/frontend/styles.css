@@ -64,7 +64,14 @@ body {
 .header-actions {
   margin-left: auto;
   display: flex;
+  align-items: center;
   gap: 0.5rem;
+}
+
+.unsaved {
+  color: var(--accent-yellow);
+  font-size: 0.875rem;
+  white-space: nowrap;
 }
 
 /* Buttons */
@@ -135,10 +142,13 @@ button {
 .tab-item {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  width: 100%;
   padding: 0.75rem 1rem;
-  cursor: pointer;
-  transition: background 0.2s;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  border-left: 3px solid transparent;
+  border-radius: 0;
 }
 
 .tab-item:hover {
@@ -147,15 +157,7 @@ button {
 
 .tab-item.active {
   background: var(--bg-tertiary);
-  border-left: 3px solid var(--accent-blue);
-}
-
-.tab-icon {
-  font-family: monospace;
-  font-size: 0.875rem;
-  color: var(--accent-blue);
-  width: 1.5rem;
-  text-align: center;
+  border-left-color: var(--accent-blue);
 }
 
 .tab-label {
@@ -202,11 +204,11 @@ button {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-radius: 8px;
-  padding: 1rem 1.5rem;
+  flex: 1;
+  padding: 0.75rem 0.5rem;
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 120px;
 }
 
 .stat-count {
@@ -221,7 +223,8 @@ button {
 }
 
 .graph-container {
-  flex: 1;
+  position: relative;
+  height: calc(100vh - 260px);
   min-height: 400px;
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
@@ -241,10 +244,23 @@ button {
   gap: 1rem;
 }
 
+.list-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
 .list-header h2 {
   font-size: 1.125rem;
   font-weight: 500;
-  margin-bottom: 0.5rem;
+}
+
+.list-view + .list-view {
+  margin-top: 2rem;
+}
+
+.empty {
+  color: var(--text-secondary);
 }
 
 .item-list {
@@ -256,6 +272,10 @@ button {
 
 .item {
   display: flex;
+  width: 100%;
+  gap: 1rem;
+  color: inherit;
+  text-align: left;
   justify-content: space-between;
   align-items: center;
   padding: 0.75rem 1rem;
@@ -266,7 +286,8 @@ button {
   transition: border-color 0.2s;
 }
 
-.item:hover {
+.item:hover,
+.item.selected {
   border-color: var(--accent-blue);
 }
 
@@ -297,7 +318,8 @@ button {
   text-align: center;
 }
 
-.detail h3 {
+.detail h2,
+.form h3 {
   font-size: 1.125rem;
   margin-bottom: 1rem;
   padding-bottom: 0.5rem;
@@ -337,15 +359,126 @@ button {
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
 }
 
-/* Graph nodes */
-.nodes circle {
+.detail-actions,
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.members {
+  list-style: none;
+  margin-top: 1rem;
+}
+
+.members li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.875rem;
+}
+
+/* Forms */
+.form {
+  margin-bottom: 1.5rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.form-field {
+  margin-bottom: 0.75rem;
+}
+
+.form-field label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+input:not([type="checkbox"]),
+select {
+  width: 100%;
+  padding: 0.5rem;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 1px;
+}
+
+/* Graph */
+.graph {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.graph-controls {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  display: flex;
+  gap: 0.25rem;
+}
+
+.graph .node {
   cursor: pointer;
 }
 
-.nodes circle:hover {
-  stroke-width: 3px;
+.graph .node circle {
+  fill: var(--accent-blue);
+  stroke: white;
+  stroke-width: 1.5px;
 }
 
-.links line {
-  pointer-events: none;
+.graph .node.slot circle {
+  fill: var(--accent-yellow);
+}
+
+.graph .node.provider circle {
+  fill: var(--accent-green);
+}
+
+.graph .node text {
+  fill: var(--text-primary);
+  font-size: 12px;
+}
+
+.graph .node.lit circle,
+.graph .node:hover circle {
+  stroke-width: 4px;
+}
+
+.graph .node.dim {
+  opacity: 0.2;
+}
+
+.graph .link {
+  stroke: #999;
+  stroke-opacity: 0.6;
+  stroke-width: 1.5px;
+}
+
+.graph .link.binding {
+  stroke: var(--accent-green);
+}
+
+.graph .link.satisfies {
+  stroke-dasharray: 4 4;
+}
+
+.graph .link.lit {
+  stroke: var(--accent-yellow);
+  stroke-opacity: 1;
+}
+
+#arrow path {
+  fill: #999;
 }

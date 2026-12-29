@@ -1,0 +1,13 @@
+{
+  "name": "reposystem-gui-tests",
+  "private": true,
+  "type": "module",
+  "license": "MPL-2.0",
+  "description": "Browser tests of the GUI's frontend",
+  "scripts": {
+    "test": "bun test --timeout 30000"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

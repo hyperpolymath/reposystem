@@ -67,7 +67,7 @@ Embedded in the cockpit (`embed = 'core`, `status = 'active`). These are the fro
 | `dispatcher` | Git Dispatcher | `control_surface` | `dispatch-plan`, `status` | Execution engine that runs reposystem plans across the estate. |
 | `web` | Web HUD | `visualisation` | `render`, `annotate`, `export-svg` | Static estate canvas: railway-yard graph, estate scoping, external seams, annotations, ER mode. |
 | `tui` | TUI | `visualisation` | `explore`, `filter` | Terminal explorer for the estate graph (ratatui). |
-| `gui` | Desktop GUI | `visualisation` | `render`, `act-on-node` | ReScript + Gossamer desktop cockpit consuming the estate-export envelope. |
+| `gui` | Desktop GUI | `visualisation` | `render`, `act-on-node` | AffineScript + Gossamer desktop app to view and edit the graph. |
 
 ### ForgeOps control surface
 

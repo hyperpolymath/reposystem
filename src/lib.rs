@@ -335,6 +335,14 @@ pub mod types {
         pub members: Vec<String>,
     }
 
+    impl Group {
+        /// Generate a deterministic group ID from its name
+        #[must_use]
+        pub fn generate_id(name: &str) -> String {
+            format!("group:{}", crate::commands::slug(name))
+        }
+    }
+
     // =========================================================================
     // Edge (Relationship)
     // =========================================================================
@@ -581,6 +589,18 @@ pub mod types {
         pub evidence: Vec<Evidence>,
         /// Source metadata
         pub source: AnnotationSource,
+    }
+
+    impl AspectAnnotation {
+        /// Generate a deterministic annotation ID: one per target and aspect
+        #[must_use]
+        pub fn generate_id(target: &str, aspect_id: &str) -> String {
+            let mut hasher = Sha256::new();
+            hasher.update(target.as_bytes());
+            hasher.update(aspect_id.as_bytes());
+            let hash = hex::encode(hasher.finalize());
+            format!("aa:{}", &hash[..8])
+        }
     }
 
     // =========================================================================

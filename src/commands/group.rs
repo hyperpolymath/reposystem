@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2025 Jonathan D.A. Jewell
 //! Group management commands - create clusters of related repositories
 
-use super::{load_graph, slug};
+use super::load_graph;
 use crate::graph::EcosystemGraph;
 use crate::types::Group;
 use anyhow::{anyhow, bail, Context, Result};
@@ -32,7 +32,7 @@ pub fn run(action: &str, name: Option<&str>, repos: &[String]) -> Result<()> {
 }
 
 fn create(graph: &mut EcosystemGraph, data_dir: &Path, name: &str, repos: &[String]) -> Result<()> {
-    let group_id = group_id(name);
+    let group_id = Group::generate_id(name);
     let members = resolve_repo_ids(graph, repos)?;
     let member_count = members.len();
 
@@ -98,7 +98,7 @@ fn remove_members(
 }
 
 fn delete(graph: &mut EcosystemGraph, data_dir: &Path, name: &str) -> Result<()> {
-    let group_id = group_id(name);
+    let group_id = Group::generate_id(name);
 
     let before = graph.store.groups.len();
     graph
@@ -131,7 +131,7 @@ fn list(graph: &EcosystemGraph) {
 }
 
 fn show(graph: &EcosystemGraph, name: &str) -> Result<()> {
-    let group_id = group_id(name);
+    let group_id = Group::generate_id(name);
     let group = graph
         .store
         .groups
@@ -155,12 +155,8 @@ fn show(graph: &EcosystemGraph, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn group_id(name: &str) -> String {
-    format!("group:{}", slug(name))
-}
-
 fn group_mut<'a>(graph: &'a mut EcosystemGraph, name: &str) -> Result<&'a mut Group> {
-    let group_id = group_id(name);
+    let group_id = Group::generate_id(name);
     graph
         .store
         .groups

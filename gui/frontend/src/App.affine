@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MPL-2.0
+// SPDX-FileCopyrightText: 2026 Jonathan D.A. Jewell
+//
+// The window's program. The compiled module runs `main` when it loads.
+
+module App;
+
+use Tea::{ run };
+use State::{ init, update };
+use View::{ view, subscriptions };
+
+pub fn main() -> Unit = run("#app", init(), update, view, subscriptions);

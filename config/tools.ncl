@@ -73,7 +73,7 @@ in
       name = "Desktop GUI",
       role = 'visualisation,
       embed = 'core,
-      summary = "ReScript + Gossamer desktop cockpit consuming the estate-export envelope.",
+      summary = "AffineScript + Gossamer desktop app to view and edit the graph.",
       actions = ["render", "act-on-node"],
     },
 

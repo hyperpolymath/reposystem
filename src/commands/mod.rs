@@ -53,7 +53,7 @@ fn load_graph() -> Result<(PathBuf, EcosystemGraph)> {
 }
 
 /// Convert a name to a slug for IDs
-fn slug(name: &str) -> String {
+pub(crate) fn slug(name: &str) -> String {
     name.to_lowercase()
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '-' })

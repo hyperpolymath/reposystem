@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MPL-2.0
+// SPDX-FileCopyrightText: 2026 Jonathan D.A. Jewell
+//
+// The forms for making things. A form names the command that it calls, and its
+// fields are named after that command's arguments.
+
+module Forms;
+
+use prelude::*;
+use json::{ Json, JsonError, encode_string, encode_int, encode_bool, encode_array, encode_object, stringify, error_message };
+use string::{ split };
+use Tea::{ tea_map, tea_filter, tea_slice };
+use Data::{ Graph, target_name, edge_name };
+
+pub enum Input {
+  /// One line of text.
+  Line,
+  /// A whole number.
+  Whole,
+  /// Texts separated by commas.
+  Texts,
+  /// Yes or no.
+  Check,
+  /// One of these (value, label) pairs.
+  Choice([(String, String)])
+}
+
+pub struct Field { name: String, label: String, input: Input }
+pub struct Form { title: String, command: String, fields: [Field], values: [(String, String)] }
+
+pub enum Kind { EdgeForm, GroupForm, MemberForm, AspectForm, SlotForm, ProviderForm, BindingForm }
+
+fn field(name: String, label: String, input: Input) -> Field = Field #{ name: name, label: label, input: input };
+
+/// Choices whose labels are their values.
+fn words(xs: [String]) -> Input = Choice(tea_map(xs, fn(x) => (x ++ "", x ++ "")));
+
+fn repos(ref g: Graph) -> [(String, String)] = tea_map(g.repos, fn(r) => (r.id ++ "", r.name ++ ""));
+fn slots(ref g: Graph) -> [(String, String)] = tea_map(g.slots, fn(s) => (s.id ++ "", s.category ++ "." ++ s.name));
+
+/// An empty form of a kind, except for the `known` values.
+pub fn form(ref g: Graph, kind: Kind, known: [(String, String)]) -> Form =
+  match kind {
+    EdgeForm => Form #{ title: "Add Edge", command: "add_edge", values: known ++ [("rel", "uses"), ("channel", "unknown")], fields: [
+      field("from", "From", Choice(repos(g))),
+      field("to", "To", Choice(repos(g))),
+      field("rel", "Relation", words(["uses", "provides", "extends", "mirrors", "replaces"])),
+      field("channel", "Channel", words(["unknown", "api", "artifact", "config", "runtime", "human"])),
+      field("label", "Label", Line)
+    ] },
+    GroupForm => Form #{ title: "Create Group", command: "create_group", values: known, fields: [
+      field("name", "Name", Line),
+      field("description", "Description", Line)
+    ] },
+    MemberForm => Form #{ title: "Add to Group", command: "add_to_group", values: known, fields: [
+      field("group_id", "Group", Choice(tea_map(g.groups, fn(x) => (x.id ++ "", x.name ++ "")))),
+      field("repo_id", "Repository", Choice(repos(g)))
+    ] },
+    AspectForm => Form #{ title: "Tag Aspect", command: "tag_aspect", values: known ++ [("weight", "1"), ("polarity", "neutral")], fields: [
+      field("target", "Target", Choice(repos(g) ++ tea_map(g.edges, fn(e) => (e.id ++ "", edge_name(g, e))))),
+      field("aspect_id", "Aspect", Choice(tea_map(g.aspects, fn(a) => (a.id ++ "", a.name ++ "")))),
+      field("weight", "Weight (0 to 3)", Whole),
+      field("polarity", "Polarity", words(["risk", "strength", "neutral"])),
+      field("reason", "Reason", Line)
+    ] },
+    SlotForm => Form #{ title: "Create Slot", command: "create_slot", values: known, fields: [
+      field("name", "Name", Line),
+      field("category", "Category", Line),
+      field("description", "Description", Line),
+      field("interface_version", "Interface version", Line),
+      field("capabilities", "Capabilities (comma-separated)", Texts)
+    ] },
+    ProviderForm => Form #{ title: "Create Provider", command: "create_provider",
+                            values: known ++ [("provider_type", "local"), ("priority", "0")], fields: [
+      field("name", "Name", Line),
+      field("slot_id", "Slot", Choice(slots(g))),
+      field("provider_type", "Type", words(["local", "ecosystem", "external", "stub"])),
+      field("repo_id", "Repository", Choice(repos(g))),
+      field("external_uri", "External URI", Line),
+      field("interface_version", "Interface version", Line),
+      field("capabilities", "Capabilities (comma-separated)", Texts),
+      field("priority", "Priority", Whole),
+      field("is_fallback", "Fallback", Check)
+    ] },
+    BindingForm => Form #{ title: "Bind Slot", command: "bind_slot", values: known, fields: [
+      field("consumer_id", "Consumer", Choice(repos(g))),
+      field("slot_id", "Slot", Choice(slots(g))),
+      field("provider_id", "Provider", Choice(tea_map(g.providers, fn(p) => (p.id ++ "", p.name ++ ""))))
+    ] }
+  };
+
+/// The value of a field, or "" while it has none.
+pub fn value_of(ref f: Form, ref name: String) -> String {
+  let found = tea_filter(f.values, fn(pair) => { let (k, _v) = pair; k == name });
+  if len(found) == 0 { return ""; }
+  let (_k, v) = found[0];
+  v
+}
+
+pub fn with_value(ref f: Form, ref name: String, value: String) -> Form {
+  let others = tea_filter(f.values, fn(pair) => { let (k, _v) = pair; k != name });
+  Form #{ title: f.title ++ "", command: f.command ++ "", fields: tea_slice(f.fields, 0), values: [(name ++ "", value)] ++ others }
+}
+
+fn encoded(r: Result<Json, JsonError>) -> Result<Json, String> =
+  match r { Ok(j) => Ok(j), Err(e) => Err(error_message(e)) };
+
+fn encode(input: Input, label: String, text: String) -> Result<Json, String> =
+  match input {
+    Whole => match parse_int(text) {
+      Some(n) => encoded(encode_int(n)),
+      None => Err(label ++ " must be a whole number")
+    },
+    Check => Ok(encode_bool(text == "true")),
+    Texts => {
+      let mut out: [Json] = [];
+      for part in split(text, ",") {
+        match encode_string(part) {
+          Ok(j) => { out = out ++ [j]; },
+          Err(e) => { return Err(error_message(e)); }
+        }
+      }
+      Ok(encode_array(out))
+    },
+    _ => encoded(encode_string(text))
+  };
+
+/// An object of texts, as JSON.
+pub fn object(fields: [(String, String)]) -> Result<String, String> {
+  let mut members: [(String, Json)] = [];
+  for (k, v) in fields {
+    match encode_string(v) {
+      Ok(j) => { members = members ++ [(k, j)]; },
+      Err(e) => { return Err(error_message(e)); }
+    }
+  }
+  match encode_object(members) { Ok(j) => Ok(stringify(j)), Err(e) => Err(error_message(e)) }
+}
+
+/// The arguments that the form's command is called with, as JSON.
+pub fn arguments(ref f: Form) -> Result<String, String> {
+  let mut members: [(String, Json)] = [];
+  for x in f.fields {
+    match encode(x.input, x.label ++ "", value_of(f, x.name)) {
+      Ok(j) => { members = members ++ [(x.name ++ "", j)]; },
+      Err(e) => { return Err(e); }
+    }
+  }
+  match encode_object(members) { Ok(j) => Ok(stringify(j)), Err(e) => Err(error_message(e)) }
+}

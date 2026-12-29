@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: MPL-2.0
+// SPDX-FileCopyrightText: 2026 Jonathan D.A. Jewell
+//
+// The graph as the frontend sees it: only what it shows, with "" for a value
+// that is not set.
+
+module Data;
+
+use prelude::*;
+use Tea::{ tea_filter, tea_map };
+
+pub struct Repo {
+  id: String, name: String, owner: String, forge: String, branch: String, visibility: String, tags: [String]
+}
+pub struct Edge { id: String, from: String, to: String, rel: String, channel: String, label: String, by: String }
+pub struct Group { id: String, name: String, description: String, members: [String] }
+pub struct Aspect { id: String, name: String }
+pub struct Annotation {
+  id: String, target: String, aspect: String, weight: Int, polarity: String, reason: String
+}
+pub struct Slot {
+  id: String, name: String, category: String, description: String, version: String, capabilities: [String]
+}
+pub struct Provider {
+  id: String, name: String, slot: String, kind: String, repo: String, uri: String, version: String,
+  capabilities: [String], priority: Int, fallback: Bool
+}
+pub struct Binding { id: String, consumer: String, slot: String, provider: String, mode: String }
+pub struct Plan { id: String, name: String, description: String, scenario: String, status: String, risk: String, operations: Int }
+
+pub struct Graph {
+  repos: [Repo], edges: [Edge], groups: [Group], aspects: [Aspect], annotations: [Annotation],
+  slots: [Slot], providers: [Provider], bindings: [Binding], plans: [Plan], data_dir: String
+}
+
+pub const EMPTY: Graph = Graph #{
+  repos: [], edges: [], groups: [], aspects: [], annotations: [],
+  slots: [], providers: [], bindings: [], plans: [], data_dir: ""
+};
+
+/// The first item that satisfies `is`.
+pub fn first<T>(ref xs: [T], is: T -> Bool) -> Option<T> {
+  let found = tea_filter(xs, is);
+  if len(found) == 0 { None } else { Some(found[0]) }
+}
+
+pub fn repo_name(ref g: Graph, ref id: String) -> String =
+  match first(g.repos, fn(r) => r.id == id) { Some(r) => r.name ++ "", None => id ++ "" };
+
+pub fn provider_name(ref g: Graph, ref id: String) -> String =
+  match first(g.providers, fn(p) => p.id == id) { Some(p) => p.name ++ "", None => id ++ "" };
+
+pub fn slot_name(ref g: Graph, ref id: String) -> String =
+  match first(g.slots, fn(s) => s.id == id) { Some(s) => s.name ++ "", None => id ++ "" };
+
+pub fn aspect_name(ref g: Graph, ref id: String) -> String =
+  match first(g.aspects, fn(a) => a.id == id) { Some(a) => a.name ++ "", None => id ++ "" };
+
+pub fn edge_name(ref g: Graph, ref e: Edge) -> String = repo_name(g, e.from) ++ " → " ++ repo_name(g, e.to);
+
+/// The name of what an annotation is on: a repo, or the repos an edge joins.
+pub fn target_name(ref g: Graph, ref id: String) -> String =
+  match first(g.edges, fn(e) => e.id == id) {
+    Some(e) => edge_name(g, e),
+    None => repo_name(g, id)
+  };

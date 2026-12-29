@@ -7,7 +7,6 @@ use crate::graph::EcosystemGraph;
 use crate::types::{AnnotationSource, AspectAnnotation, Evidence, Polarity};
 use anyhow::{Context, Result};
 use chrono::Utc;
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 /// Run aspect command
@@ -207,7 +206,7 @@ pub(crate) fn build_annotation(
 
     Ok(AspectAnnotation {
         kind: "AspectAnnotation".into(),
-        id: generate_annotation_id(&target, &aspect_id),
+        id: AspectAnnotation::generate_id(&target, &aspect_id),
         target,
         aspect_id,
         weight: args.weight.unwrap_or(1).min(3),
@@ -244,13 +243,4 @@ pub(crate) fn resolve_target(graph: &EcosystemGraph, target: &str) -> Result<Str
             anyhow::bail!("Ambiguous name. Use full ID.");
         }
     }
-}
-
-/// Generate a deterministic annotation ID
-fn generate_annotation_id(target: &str, aspect_id: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(target.as_bytes());
-    hasher.update(aspect_id.as_bytes());
-    let hash = hex::encode(hasher.finalize());
-    format!("aa:{}", &hash[..8])
 }

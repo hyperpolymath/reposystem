@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: MPL-2.0
+// SPDX-FileCopyrightText: 2026 Jonathan D.A. Jewell
+//
+// The state of the window, and how each message changes it. Edits are made by
+// the Rust side; after each one the whole graph is fetched again.
+
+module State;
+
+use prelude::*;
+use Data::{ Graph, EMPTY };
+use Decode::{ graph };
+use Forms::{ Form, Kind, form, with_value, arguments };
+use Layout::{ Node, Link, Point, place, same_nodes, fit };
+use Tea::{ Cmd, none, batch, run_cmd, tea_map, tea_slice, tea_viewport_width, tea_viewport_height };
+
+/// Call a command of the Rust side with JSON arguments. `done` gets whether it
+/// worked and then its JSON answer, or else the error message.
+extern fn ipc_invoke(command: String, args: String, done: (Bool, String) -> Unit) -> Unit;
+
+pub enum Tab { Dashboard, Repos, Edges, Groups, Aspects, Slots, Plans }
+
+/// What the pointer is dragging: nothing, the whole picture or one node. The
+/// numbers are where the pointer was last.
+pub enum Drag { Still, Picture(Float, Float), One(String, Float, Float) }
+
+pub struct Model {
+  graph: Graph,
+  /// Whether the graph has arrived.
+  loaded: Bool,
+  /// Whether there are edits that are not on disk.
+  unsaved: Bool,
+  /// Whether "Reload" has been pressed once while there were unsaved edits.
+  confirming: Bool,
+  error: String,
+  tab: Tab,
+  search: String,
+  /// The id of the item in the detail panel, or "".
+  selected: String,
+  editing: Option<Form>,
+  nodes: [Node],
+  links: [Link],
+  zoom: Float,
+  shift: Point,
+  drag: Drag
+}
+
+pub enum Msg {
+  Arrived(Bool, String),
+  Reloaded(Bool, String),
+  Edited(Bool, String),
+  Saved(Bool, String),
+  Call(String, String),
+  Save,
+  Reload,
+  KeepEditing,
+  Show(Tab),
+  Search(String),
+  Select(String),
+  Open(Kind, [(String, String)]),
+  Fill(String, String),
+  Submit,
+  Close,
+  Dismiss,
+  Grab(Drag),
+  Move(Float, Float),
+  Drop,
+  Zoom(Float),
+  Fit
+}
+
+fn call(command: String, args: String, reply: (Bool, String) -> Msg) -> Cmd<Msg> =
+  run_cmd(fn(dispatch) => ipc_invoke(command, args, fn(ok, text) => dispatch(reply(ok, text))));
+
+/// Get the graph as the Rust side has it, unsaved edits included.
+fn fetch() -> Cmd<Msg> = call("get_graph", "{}", fn(ok, text) => Msg::Arrived(ok, text));
+
+const HOME: Point = Point #{ x: 0.0, y: 0.0 };
+
+pub fn init() -> (Model, Cmd<Msg>) =
+  (Model #{
+     graph: EMPTY, loaded: false, unsaved: false, confirming: false, error: "", tab: Tab::Dashboard,
+     search: "", selected: "", editing: None, nodes: [], links: [], zoom: 1.0, shift: HOME, drag: Drag::Still
+   },
+   fetch());
+
+/// The nodes of the picture, not placed yet: repos, slots and providers.
+fn nodes_of(ref g: Graph) -> [Node] =
+  tea_map(g.repos, fn(r) => Node #{ id: r.id ++ "", label: r.name ++ "", kind: "repo", at: HOME })
+  ++ tea_map(g.slots, fn(s) => Node #{ id: s.id ++ "", label: s.name ++ "", kind: "slot", at: HOME })
+  ++ tea_map(g.providers, fn(p) => Node #{ id: p.id ++ "", label: p.name ++ "", kind: "provider", at: HOME });
+
+/// The lines of the picture: edges, bindings, and what each provider satisfies.
+fn links_of(ref g: Graph) -> [Link] =
+  tea_map(g.edges, fn(e) => Link #{ id: e.id ++ "", from: e.from ++ "", to: e.to ++ "", kind: "edge" })
+  ++ tea_map(g.bindings, fn(b) => Link #{ id: b.id ++ "", from: b.consumer ++ "", to: b.provider ++ "", kind: "binding" })
+  ++ tea_map(g.providers, fn(p) => Link #{ id: "satisfies:" ++ p.id, from: p.id ++ "", to: p.slot ++ "", kind: "satisfies" });
+
+/// The zoom that shows the whole picture beside the side panels.
+fn whole(ref nodes: [Node]) -> Float = fit(nodes, tea_viewport_width() - 540.0, tea_viewport_height() - 260.0);
+
+/// Take in a graph. Nodes stay where they are unless some came or went.
+fn with_graph(m: Model, g: Graph) -> Model {
+  let nodes = nodes_of(g);
+  let links = links_of(g);
+  if m.loaded && same_nodes(nodes, m.nodes) {
+    return Model #{ graph: g, links: links, loaded: true, ..m };
+  }
+  let placed = place(nodes, links);
+  let zoom = whole(placed);
+  Model #{ graph: g, links: links, nodes: placed, zoom: zoom, shift: HOME, loaded: true, ..m }
+}
+
+fn moved(ref nodes: [Node], ref id: String, dx: Float, dy: Float) -> [Node] =
+  tea_map(nodes, fn(n) =>
+    if n.id == id {
+      Node #{ id: n.id, label: n.label, kind: n.kind, at: Point #{ x: n.at.x + dx, y: n.at.y + dy } }
+    } else { n });
+
+/// What the picture becomes when the pointer goes to (x, y) while dragging.
+fn dragged(ref m: Model, x: Float, y: Float) -> ([Node], Point, Drag) {
+  let here = Point #{ x: m.shift.x, y: m.shift.y };
+  match m.drag {
+    Drag::Still => (tea_slice(m.nodes, 0), here, Drag::Still),
+    Drag::Picture(px, py) =>
+      (tea_slice(m.nodes, 0), Point #{ x: here.x + x - px, y: here.y + y - py }, Drag::Picture(x, y)),
+    Drag::One(id, px, py) =>
+      (moved(m.nodes, id, (x - px) / m.zoom, (y - py) / m.zoom), here, Drag::One(id ++ "", x, y))
+  }
+}
+
+/// The open form, if any, with one field changed.
+fn filled(ref editing: Option<Form>, ref name: String, value: String) -> Option<Form> =
+  match editing { Some(f) => Some(with_value(f, name, value)), None => None };
+
+/// The command that the open form calls, and its arguments.
+fn request(ref editing: Option<Form>) -> Result<(String, String), String> =
+  match editing {
+    Some(f) => match arguments(f) { Ok(args) => Ok((f.command ++ "", args)), Err(why) => Err(why) },
+    None => Err("No form is open")
+  };
+
+fn between(low: Float, x: Float, high: Float) -> Float = if x < low { low } else if x > high { high } else { x };
+
+pub fn update(msg: Msg, m: Model) -> (Model, Cmd<Msg>) =
+  match msg {
+    Msg::Arrived(false, why) => (Model #{ error: why, ..m }, none()),
+    Msg::Arrived(true, text) => match graph(text) {
+      Ok(g) => (with_graph(m, g), none()),
+      Err(why) => (Model #{ error: why, ..m }, none())
+    },
+    Msg::Reloaded(false, why) => (Model #{ confirming: false, error: why, ..m }, none()),
+    Msg::Reloaded(true, text) => match graph(text) {
+      Ok(g) => {
+        let next = with_graph(m, g);
+        (Model #{ unsaved: false, confirming: false, error: "", editing: None, ..next }, none())
+      },
+      Err(why) => (Model #{ error: why, ..m }, none())
+    },
+    Msg::Edited(false, why) => (Model #{ error: why, ..m }, none()),
+    Msg::Edited(true, _) =>
+      (Model #{ unsaved: true, confirming: false, error: "", editing: None, ..m }, fetch()),
+    Msg::Saved(false, why) => (Model #{ error: why, ..m }, none()),
+    Msg::Saved(true, _) => (Model #{ unsaved: false, confirming: false, error: "", ..m }, none()),
+    Msg::Call(command, args) => (m, call(command, args, fn(ok, text) => Msg::Edited(ok, text))),
+    Msg::Save => (m, call("save_graph", "{}", fn(ok, text) => Msg::Saved(ok, text))),
+    Msg::Reload =>
+      if m.unsaved && !m.confirming {
+        (Model #{ confirming: true, ..m }, none())
+      } else {
+        (m, call("reload_graph", "{}", fn(ok, text) => Msg::Reloaded(ok, text)))
+      },
+    Msg::KeepEditing => (Model #{ confirming: false, ..m }, none()),
+    Msg::Show(tab) => (Model #{ tab: tab, editing: None, search: "", ..m }, none()),
+    Msg::Search(text) => (Model #{ search: text, ..m }, none()),
+    Msg::Select(id) => (Model #{ selected: id, ..m }, none()),
+    Msg::Open(kind, known) => {
+      let f = form(m.graph, kind, known);
+      (Model #{ editing: Some(f), error: "", ..m }, none())
+    },
+    Msg::Fill(name, value) => {
+      let editing = filled(m.editing, name, value);
+      (Model #{ editing: editing, ..m }, none())
+    },
+    Msg::Submit => match request(m.editing) {
+      Ok((command, args)) => (m, call(command, args, fn(ok, text) => Msg::Edited(ok, text))),
+      Err(why) => (Model #{ error: why, ..m }, none())
+    },
+    Msg::Close => (Model #{ editing: None, ..m }, none()),
+    Msg::Dismiss => (Model #{ error: "", ..m }, none()),
+    Msg::Grab(drag) => (Model #{ drag: drag, ..m }, none()),
+    Msg::Move(x, y) => {
+      let (nodes, shift, drag) = dragged(m, x, y);
+      (Model #{ nodes: nodes, shift: shift, drag: drag, ..m }, none())
+    },
+    Msg::Drop => (Model #{ drag: Drag::Still, ..m }, none()),
+    // Zooming keeps the middle of the picture where it is.
+    Msg::Zoom(by) => {
+      let zoom = between(0.05, m.zoom * by, 4.0);
+      let ratio = zoom / m.zoom;
+      let shift = Point #{ x: m.shift.x * ratio, y: m.shift.y * ratio };
+      (Model #{ zoom: zoom, shift: shift, ..m }, none())
+    },
+    Msg::Fit => {
+      let zoom = whole(m.nodes);
+      (Model #{ zoom: zoom, shift: HOME, ..m }, none())
+    }
+  };

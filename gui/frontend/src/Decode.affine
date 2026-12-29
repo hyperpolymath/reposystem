@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: MPL-2.0
+// SPDX-FileCopyrightText: 2026 Jonathan D.A. Jewell
+//
+// Reads the graph out of the JSON that `get_graph` answers with. A field that is
+// missing or null reads as "", 0, false or []; only an answer that is not JSON
+// is an error.
+
+module Decode;
+
+use prelude::*;
+use json::{ Json, parse_json, get_field, decode_string, decode_int, decode_bool, decode_array, error_message };
+use Tea::{ tea_map };
+use Data::{ Graph, Repo, Edge, Group, Aspect, Annotation, Slot, Provider, Binding, Plan };
+
+fn str(j: Json, key: String) -> String =
+  match get_field(j, key) {
+    Some(v) => match decode_string(v) { Some(s) => s, None => "" },
+    None => ""
+  };
+
+fn int(j: Json, key: String) -> Int =
+  match get_field(j, key) {
+    Some(v) => match decode_int(v) { Some(n) => n, None => 0 },
+    None => 0
+  };
+
+fn flag(j: Json, key: String) -> Bool =
+  match get_field(j, key) {
+    Some(v) => match decode_bool(v) { Some(b) => b, None => false },
+    None => false
+  };
+
+fn items(j: Json, key: String) -> [Json] =
+  match get_field(j, key) {
+    Some(v) => match decode_array(v) { Some(xs) => xs, None => [] },
+    None => []
+  };
+
+fn strings(j: Json, key: String) -> [String] =
+  tea_map(items(j, key), fn(v) => match decode_string(v) { Some(s) => s, None => "" });
+
+fn repo(j: Json) -> Repo = Repo #{
+  id: str(j, "id"), name: str(j, "name"), owner: str(j, "owner"), forge: str(j, "forge"),
+  branch: str(j, "default_branch"), visibility: str(j, "visibility"), tags: strings(j, "tags")
+};
+
+fn edge(j: Json) -> Edge = Edge #{
+  id: str(j, "id"), from: str(j, "from"), to: str(j, "to"), rel: str(j, "rel"),
+  channel: str(j, "channel"), label: str(j, "label"),
+  by: match get_field(j, "meta") { Some(m) => str(m, "created_by"), None => "" }
+};
+
+fn group(j: Json) -> Group = Group #{
+  id: str(j, "id"), name: str(j, "name"), description: str(j, "description"), members: strings(j, "members")
+};
+
+fn aspect(j: Json) -> Aspect = Aspect #{ id: str(j, "id"), name: str(j, "name") };
+
+fn annotation(j: Json) -> Annotation = Annotation #{
+  id: str(j, "id"), target: str(j, "target"), aspect: str(j, "aspect_id"), weight: int(j, "weight"),
+  polarity: str(j, "polarity"), reason: str(j, "reason")
+};
+
+fn slot(j: Json) -> Slot = Slot #{
+  id: str(j, "id"), name: str(j, "name"), category: str(j, "category"), description: str(j, "description"),
+  version: str(j, "interface_version"), capabilities: strings(j, "required_capabilities")
+};
+
+fn provider(j: Json) -> Provider = Provider #{
+  id: str(j, "id"), name: str(j, "name"), slot: str(j, "slot_id"), kind: str(j, "provider_type"),
+  repo: str(j, "repo_id"), uri: str(j, "external_uri"), version: str(j, "interface_version"),
+  capabilities: strings(j, "capabilities"), priority: int(j, "priority"), fallback: flag(j, "is_fallback")
+};
+
+fn binding(j: Json) -> Binding = Binding #{
+  id: str(j, "id"), consumer: str(j, "consumer_id"), slot: str(j, "slot_id"), provider: str(j, "provider_id"),
+  mode: str(j, "mode")
+};
+
+fn plan(j: Json) -> Plan = Plan #{
+  id: str(j, "id"), name: str(j, "name"), description: str(j, "description"), scenario: str(j, "scenario_id"),
+  status: str(j, "status"), risk: str(j, "overall_risk"), operations: len(items(j, "operations"))
+};
+
+pub fn graph(text: String) -> Result<Graph, String> =
+  match parse_json(text) {
+    None => Err("The graph is not valid JSON"),
+    Some(Err(e)) => Err("The graph cannot be read: " ++ error_message(e)),
+    Some(Ok(j)) => Ok(Graph #{
+      repos: tea_map(items(j, "repos"), repo),
+      edges: tea_map(items(j, "edges"), edge),
+      groups: tea_map(items(j, "groups"), group),
+      aspects: tea_map(items(j, "aspects"), aspect),
+      annotations: tea_map(items(j, "annotations"), annotation),
+      slots: tea_map(items(j, "slots"), slot),
+      providers: tea_map(items(j, "providers"), provider),
+      bindings: tea_map(items(j, "bindings"), binding),
+      plans: tea_map(items(j, "plans"), plan),
+      data_dir: str(j, "data_dir")
+    })
+  };

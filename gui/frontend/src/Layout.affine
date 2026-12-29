@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MPL-2.0
+// SPDX-FileCopyrightText: 2026 Jonathan D.A. Jewell
+//
+// Where the graph's nodes go: a force layout (Fruchterman and Reingold) that
+// starts from a spiral, so the same graph always gets the same picture.
+
+module Layout;
+
+use prelude::*;
+use Tea::{ tea_map, tea_range, tea_filled, tea_set_at, tea_key_index, tea_key_lookup, KeyIndex };
+
+pub struct Point { x: Float, y: Float }
+pub struct Node { id: String, label: String, kind: String, at: Point }
+pub struct Link { id: String, from: String, to: String, kind: String }
+
+/// The distance that joined nodes settle at, roughly.
+const SPACING: Float = 90.0;
+/// How strongly every node is drawn to the middle, which keeps unconnected
+/// parts of the graph in view.
+const GRAVITY: Float = 1.6;
+
+fn spiral(i: Int) -> Point {
+  let angle = 2.399963 * float(i);
+  let radius = 40.0 * sqrt(float(i) + 0.5);
+  Point #{ x: radius * cos(angle), y: radius * sin(angle) }
+}
+
+/// Fewer rounds for a bigger graph, whose rounds cost more: about the same total
+/// work from 100 nodes up.
+fn rounds(n: Int) -> Int {
+  if n < 2 { return 0; }
+  let budget = 12000000 / (n * n);
+  if budget > 300 { 300 } else if budget < 12 { 12 } else { budget }
+}
+
+/// Positions for nodes `0..n`, given the pairs of nodes that are joined.
+pub fn settle(n: Int, joined: [(Int, Int)]) -> [Point] {
+  let start = tea_map(tea_range(n), spiral);
+  let mut xs = tea_map(start, fn(p) => p.x);
+  let mut ys = tea_map(start, fn(p) => p.y);
+  let total = rounds(n);
+  let mut round = 0;
+  while round < total {
+    let mut dx = tea_filled(n, 0.0);
+    let mut dy = tea_filled(n, 0.0);
+    // Every two nodes push each other apart...
+    let mut i = 0;
+    while i < n {
+      let mut j = i + 1;
+      while j < n {
+        let ex = xs[i] - xs[j];
+        let ey = ys[i] - ys[j];
+        let push = SPACING * SPACING / (ex * ex + ey * ey + 0.01);
+        dx = tea_set_at(dx, i, dx[i] + ex * push);
+        dy = tea_set_at(dy, i, dy[i] + ey * push);
+        dx = tea_set_at(dx, j, dx[j] - ex * push);
+        dy = tea_set_at(dy, j, dy[j] - ey * push);
+        j = j + 1;
+      }
+      i = i + 1;
+    }
+    // ...joined nodes pull each other together...
+    for (a, b) in joined {
+      let ex = xs[a] - xs[b];
+      let ey = ys[a] - ys[b];
+      let pull = sqrt(ex * ex + ey * ey) / SPACING;
+      dx = tea_set_at(dx, a, dx[a] - ex * pull);
+      dy = tea_set_at(dy, a, dy[a] - ey * pull);
+      dx = tea_set_at(dx, b, dx[b] + ex * pull);
+      dy = tea_set_at(dy, b, dy[b] + ey * pull);
+    }
+    // ...and each moves by at most `reach`, which shrinks to let them settle.
+    let reach = SPACING * (1.0 - float(round) / float(total));
+    let mut k = 0;
+    while k < n {
+      let mx = dx[k] - xs[k] * GRAVITY;
+      let my = dy[k] - ys[k] * GRAVITY;
+      let far = sqrt(mx * mx + my * my) + 0.01;
+      let step = if far > reach { reach / far } else { 1.0 };
+      xs = tea_set_at(xs, k, xs[k] + mx * step);
+      ys = tea_set_at(ys, k, ys[k] + my * step);
+      k = k + 1;
+    }
+    round = round + 1;
+  }
+  tea_map(tea_range(n), fn(i) => Point #{ x: xs[i], y: ys[i] })
+}
+
+/// The links whose two ends are both among the nodes, as pairs of positions.
+fn pairs(index: KeyIndex, links: [Link]) -> [(Int, Int)] {
+  let mut out: [(Int, Int)] = [];
+  for l in links {
+    let a = tea_key_lookup(index, l.from);
+    let b = tea_key_lookup(index, l.to);
+    if a >= 0 && b >= 0 && a != b { out = out ++ [(a, b)]; }
+  }
+  out
+}
+
+pub fn place(nodes: [Node], links: [Link]) -> [Node] {
+  let index = tea_key_index(tea_map(nodes, fn(n) => n.id));
+  let points = settle(len(nodes), pairs(index, links));
+  tea_map(tea_range(len(nodes)), fn(i) =>
+    Node #{ id: nodes[i].id ++ "", label: nodes[i].label ++ "", kind: nodes[i].kind ++ "", at: points[i] })
+}
+
+/// Whether the two lists hold the same nodes in the same order.
+pub fn same_nodes(a: [Node], b: [Node]) -> Bool {
+  if len(a) != len(b) { return false; }
+  let mut i = 0;
+  while i < len(a) {
+    if a[i].id != b[i].id { return false; }
+    i = i + 1;
+  }
+  true
+}
+
+/// The zoom at which all nodes fit in a `width` by `height` area around the
+/// middle, at most 1.
+pub fn fit(nodes: [Node], width: Float, height: Float) -> Float {
+  let mut half_w = 1.0;
+  let mut half_h = 1.0;
+  for n in nodes {
+    let x = if n.at.x < 0.0 { 0.0 - n.at.x } else { n.at.x };
+    let y = if n.at.y < 0.0 { 0.0 - n.at.y } else { n.at.y };
+    if x > half_w { half_w = x; }
+    if y > half_h { half_h = y; }
+  }
+  // A margin of 60 by 24 pixels, for the outermost nodes and their labels.
+  let by_width = (width / 2.0 - 60.0) / half_w;
+  let by_height = (height / 2.0 - 24.0) / half_h;
+  let zoom = if by_width < by_height { by_width } else { by_height };
+  if zoom > 1.0 { 1.0 } else if zoom < 0.1 { 0.1 } else { zoom }
+}

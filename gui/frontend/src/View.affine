@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: MPL-2.0
+// SPDX-FileCopyrightText: 2026 Jonathan D.A. Jewell
+//
+// What the window shows: a header, the tabs, the current tab, and the details of
+// the selected item.
+
+module View;
+
+use prelude::*;
+use string::{ join };
+use Data::{ Graph, Edge, first, repo_name, provider_name, slot_name, aspect_name, edge_name, target_name };
+use Forms::{ Form, Field, Input, Kind, object, value_of };
+use Layout::{ Node, Link };
+use State::{ Model, Msg, Tab, Drag };
+use Tea::{ Html, Attr, Sub, Event, text, node, svg_node, div, span, button, input, label, ul, li, h1, h2, p, form,
+           section, header, main_, nav, aside, class, id, value, key, attr, aria, prop, on, on_click, on_input,
+           on_change, on_check, on_submit, no_sub, subs, on_window, tea_map, tea_filter, tea_concat, tea_key_index,
+           tea_key_lookup, ev_client_x, ev_client_y, ev_delta_y, ev_prevent, ev_stop };
+
+// ── Pieces ──────────────────────────────────────────────────────────────────
+
+fn num(x: Float) -> String = float_to_string(x);
+
+fn act(look: String, name: String, msg: Msg) -> Html<Msg> =
+  button([attr("type", "button"), class(look), on_click(msg)], [text(name)]);
+
+fn nothing() -> Html<Msg> = text("");
+
+/// Whether a text matches the search box, whatever the case.
+fn matches(ref search: String, ref shown: String) -> Bool =
+  string_find(to_lowercase(shown), to_lowercase(trim(search))) >= 0;
+
+/// A message that calls a command with these texts as its arguments.
+fn calling(command: String, args: [(String, String)]) -> Msg =
+  match object(args) { Ok(json) => Msg::Call(command, json), Err(why) => Msg::Edited(false, why) };
+
+// ── Forms ───────────────────────────────────────────────────────────────────
+
+fn view_choice(ref f: Form, ref x: Field, options: [(String, String)]) -> Html<Msg> {
+  let name = x.name ++ "";
+  let now = value_of(f, x.name);
+  let blank = node("option", [value("")], [text("Select...")]);
+  node("select", [id("field-" ++ name), on_change(fn(picked) => Msg::Fill(name ++ "", picked))],
+    [blank] ++ tea_map(options, fn(o) => {
+      let (v, shown) = o;
+      node("option", [value(v ++ ""), prop("selected", if v == now { "true" } else { "false" })], [text(shown)])
+    }))
+}
+
+fn view_input(ref f: Form, ref x: Field) -> Html<Msg> {
+  let name = x.name ++ "";
+  match x.input {
+    Choice(options) => view_choice(f, x, tea_map(options, fn(o) => { let (v, shown) = o; (v ++ "", shown ++ "") })),
+    Check => input([id("field-" ++ name), attr("type", "checkbox"), prop("checked", value_of(f, x.name)),
+                    on_check(fn(yes) => Msg::Fill(name ++ "", if yes { "true" } else { "false" }))]),
+    Whole => input([id("field-" ++ name), attr("type", "text"), attr("inputmode", "numeric"),
+                     value(value_of(f, x.name)), on_input(fn(v) => Msg::Fill(name ++ "", v))]),
+    _ => input([id("field-" ++ name), attr("type", "text"), value(value_of(f, x.name)),
+                on_input(fn(v) => Msg::Fill(name ++ "", v))])
+  }
+}
+
+fn view_form(ref f: Form) -> Html<Msg> =
+  form([class("form"), aria("label", f.title ++ ""), on_submit(Msg::Submit)],
+    [node("h3", [], [text(f.title ++ "")])]
+    ++ tea_map(f.fields, fn(x) =>
+         div([class("form-field")], [
+           label([attr("for", "field-" ++ x.name)], [text(x.label ++ "")]),
+           view_input(f, x)
+         ]))
+    ++ [div([class("form-actions")], [
+         button([attr("type", "submit"), class("btn-save")], [text("Create")]),
+         act("btn-close", "Cancel", Msg::Close)
+       ])]);
+
+fn view_editing(ref editing: Option<Form>) -> Html<Msg> =
+  match editing { Some(f) => view_form(f), None => nothing() };
+
+// ── Lists ───────────────────────────────────────────────────────────────────
+
+/// One line of a list: an id, a name and a note.
+struct Entry { id: String, name: String, note: String }
+
+fn view_row(ref m: Model, ref r: Entry) -> Html<Msg> {
+  let chosen = r.id == m.selected;
+  li([key(r.id ++ "")], [
+    button([attr("type", "button"), class(if chosen { "item selected" } else { "item" }),
+            aria("pressed", if chosen { "true" } else { "false" }), on_click(Msg::Select(r.id ++ ""))], [
+      span([class("item-name")], [text(r.name ++ "")]),
+      span([class("item-meta")], [text(r.note ++ "")])
+    ])
+  ])
+}
+
+fn view_list(ref m: Model, title: String, adding: [Html<Msg>], rows: [Entry]) -> Html<Msg> {
+  let shown = tea_filter(rows, fn(r) => matches(m.search, r.name ++ " " ++ r.note));
+  let body = if len(shown) > 0 {
+    ul([class("item-list")], tea_map(shown, fn(r) => view_row(m, r)))
+  } else {
+    p([class("empty")], [text(if len(rows) > 0 { "Nothing matches the search." } else { "None yet." })])
+  };
+  section([class("list-view")], [div([class("list-header")], [h2([], [text(title)])] ++ adding), body])
+}
+
+fn repo_rows(ref g: Graph) -> [Entry] =
+  tea_map(g.repos, fn(r) => Entry #{ id: r.id ++ "", name: r.name ++ "", note: r.owner ++ " · " ++ r.forge });
+
+fn edge_rows(ref g: Graph) -> [Entry] =
+  tea_map(g.edges, fn(e) => Entry #{ id: e.id ++ "", name: edge_name(g, e), note: e.rel ++ (if e.label == "" { "" } else { " · " ++ e.label }) });
+
+fn members(n: Int) -> String = int_to_string(n) ++ (if n == 1 { " member" } else { " members" });
+
+fn group_rows(ref g: Graph) -> [Entry] =
+  tea_map(g.groups, fn(x) => Entry #{ id: x.id ++ "", name: x.name ++ "", note: members(len(x.members)) });
+
+fn annotation_rows(ref g: Graph) -> [Entry] =
+  tea_map(g.annotations, fn(a) => Entry #{
+    id: a.id ++ "", name: aspect_name(g, a.aspect) ++ " on " ++ target_name(g, a.target),
+    note: a.polarity ++ " · " ++ int_to_string(a.weight) ++ "/3" });
+
+fn slot_rows(ref g: Graph) -> [Entry] =
+  tea_map(g.slots, fn(s) => Entry #{ id: s.id ++ "", name: s.name ++ "", note: s.category ++ "" });
+
+fn provider_rows(ref g: Graph) -> [Entry] =
+  tea_map(g.providers, fn(x) => Entry #{ id: x.id ++ "", name: x.name ++ "", note: x.kind ++ " · for " ++ slot_name(g, x.slot) });
+
+fn binding_rows(ref g: Graph) -> [Entry] =
+  tea_map(g.bindings, fn(b) => Entry #{
+    id: b.id ++ "", name: repo_name(g, b.consumer) ++ " → " ++ provider_name(g, b.provider), note: slot_name(g, b.slot) });
+
+fn plan_rows(ref g: Graph) -> [Entry] =
+  tea_map(g.plans, fn(x) => Entry #{ id: x.id ++ "", name: x.name ++ "", note: x.status ++ " · " ++ x.risk ++ " risk" });
+
+// ── The picture ─────────────────────────────────────────────────────────────
+
+fn stat(name: String, n: Int) -> Html<Msg> =
+  div([class("stat-card")], [
+    span([class("stat-count")], [text(int_to_string(n))]),
+    span([class("stat-label")], [text(name)])
+  ]);
+
+/// Whether a line touches the selected item, or is it.
+fn touches(ref m: Model, ref l: Link) -> Bool =
+  m.selected != "" && (l.id == m.selected || l.from == m.selected || l.to == m.selected);
+
+fn view_link(ref m: Model, ref l: Link, ref a: Node, ref b: Node) -> Html<Msg> =
+  svg_node("line", [
+    key(l.id ++ ""), class("link " ++ l.kind ++ (if touches(m, l) { " lit" } else { "" })),
+    attr("x1", num(a.at.x)), attr("y1", num(a.at.y)), attr("x2", num(b.at.x)), attr("y2", num(b.at.y)),
+    attr("marker-end", "url(#arrow)")
+  ], []);
+
+fn view_node(ref m: Model, ref n: Node) -> Html<Msg> {
+  let nid = n.id ++ "";
+  let found = m.search == "" || matches(m.search, n.label);
+  let look = "node " ++ n.kind ++ (if n.id == m.selected { " lit" } else { "" }) ++ (if found { "" } else { " dim" });
+  svg_node("g", [
+    key(n.id ++ ""), class(look),
+    attr("transform", "translate(" ++ num(n.at.x) ++ " " ++ num(n.at.y) ++ ")"),
+    on("pointerdown", fn(e) => {
+      ev_prevent(e);
+      ev_stop(e);
+      Some(Msg::Grab(Drag::One(nid ++ "", ev_client_x(e), ev_client_y(e))))
+    }),
+    on_click(Msg::Select(n.id ++ ""))
+  ], [
+    svg_node("circle", [attr("r", "8")], []),
+    svg_node("text", [attr("x", "12"), attr("y", "4")], [text(n.label ++ "")])
+  ])
+}
+
+fn view_picture(ref m: Model) -> Html<Msg> {
+  let index = tea_key_index(tea_map(m.nodes, fn(n) => n.id ++ ""));
+  let joined = tea_filter(m.links, fn(l) => tea_key_lookup(index, l.from) >= 0 && tea_key_lookup(index, l.to) >= 0);
+  let lines = tea_map(joined, fn(l) =>
+    view_link(m, l, m.nodes[tea_key_lookup(index, l.from)], m.nodes[tea_key_lookup(index, l.to)]));
+  let place = "translate(" ++ num(m.shift.x) ++ " " ++ num(m.shift.y) ++ ") scale(" ++ num(m.zoom) ++ ")";
+  div([class("graph-container")], [
+    svg_node("svg", [
+      class("graph"), attr("role", "img"), aria("label", "Graph of repositories, slots and providers"),
+      on("pointerdown", fn(e) => Some(Msg::Grab(Drag::Picture(ev_client_x(e), ev_client_y(e))))),
+      on("wheel", fn(e) => { ev_prevent(e); Some(Msg::Zoom(if ev_delta_y(e) < 0.0 { 1.15 } else { 0.87 })) })
+    ], [
+      svg_node("defs", [], [
+        svg_node("marker", [id("arrow"), attr("viewBox", "0 0 10 10"), attr("refX", "19"), attr("refY", "5"),
+                            attr("markerWidth", "7"), attr("markerHeight", "7"), attr("orient", "auto")],
+          [svg_node("path", [attr("d", "M0 0L10 5L0 10z")], [])])
+      ]),
+      // An inner drawing whose origin is the middle of the outer one.
+      svg_node("svg", [attr("x", "50%"), attr("y", "50%"), attr("overflow", "visible")], [
+        svg_node("g", [attr("transform", place)], [
+          svg_node("g", [], lines),
+          svg_node("g", [], tea_map(m.nodes, fn(n) => view_node(m, n)))
+        ])
+      ])
+    ]),
+    div([class("graph-controls")], [
+      act("btn-close", "+", Msg::Zoom(1.25)), act("btn-close", "−", Msg::Zoom(0.8)), act("btn-close", "Fit", Msg::Fit)
+    ])
+  ])
+}
+
+fn view_dashboard(ref m: Model) -> Html<Msg> =
+  section([class("dashboard")], [
+    div([class("stats-row")], [
+      stat("Repositories", len(m.graph.repos)), stat("Edges", len(m.graph.edges)),
+      stat("Groups", len(m.graph.groups)), stat("Slots", len(m.graph.slots)), stat("Plans", len(m.graph.plans))
+    ]),
+    if len(m.nodes) > 0 { view_picture(m) } else {
+      p([class("empty")], [text("The graph is empty. Run \"reposystem scan\" on the folder that holds your repositories, then press Reload.")])
+    }
+  ]);
+
+// ── Details ─────────────────────────────────────────────────────────────────
+
+/// The details of one item. Facts without a value are left out.
+fn detail(title: String, facts: [(String, String)], actions: [Html<Msg>]) -> Html<Msg> {
+  let known = tea_filter(facts, fn(f) => { let (_name, v) = f; v != "" });
+  div([class("detail")], [
+    h2([], [text(title)]),
+    node("dl", [], tea_concat(tea_map(known, fn(fact) => {
+      let (term, given) = fact;
+      [node("dt", [], [text(term)]), node("dd", [], [text(given)])]
+    }))),
+    div([class("detail-actions")], actions ++ [act("btn-close", "Close", Msg::Select(""))])
+  ])
+}
+
+fn view_member(ref g: Graph, ref group: String, ref repo: String) -> Html<Msg> =
+  li([key(repo ++ "")], [
+    span([], [text(repo_name(g, repo))]),
+    button([attr("type", "button"), class("btn-dismiss"), aria("label", "Remove " ++ repo_name(g, repo)),
+            on_click(calling("remove_from_group", [("group_id", group ++ ""), ("repo_id", repo ++ "")]))], [text("×")])
+  ]);
+
+/// The details of the item with this id, looked for in one kind of item after
+/// another; an id says what kind it is, so at most one has it.
+fn details_of(ref g: Graph, ref wanted: String) -> [Html<Msg>] =
+  tea_map(tea_filter(g.repos, fn(r) => r.id == wanted), fn(r) =>
+    detail(r.name ++ "", [
+      ("ID", r.id ++ ""), ("Owner", r.owner ++ ""), ("Forge", r.forge ++ ""), ("Default branch", r.branch ++ ""),
+      ("Visibility", r.visibility ++ ""), ("Tags", join(r.tags, ", "))
+    ], [
+      act("btn-refresh", "Add edge", Msg::Open(Kind::EdgeForm, [("from", r.id ++ "")])),
+      act("btn-refresh", "Add to group", Msg::Open(Kind::MemberForm, [("repo_id", r.id ++ "")])),
+      act("btn-refresh", "Tag aspect", Msg::Open(Kind::AspectForm, [("target", r.id ++ "")]))
+    ]))
+  ++ tea_map(tea_filter(g.edges, fn(e) => e.id == wanted), fn(e) =>
+    detail(edge_name(g, e), [
+      ("ID", e.id ++ ""), ("From", repo_name(g, e.from)), ("To", repo_name(g, e.to)), ("Relation", e.rel ++ ""),
+      ("Channel", e.channel ++ ""), ("Label", e.label ++ ""), ("Created by", e.by ++ "")
+    ], [
+      act("btn-refresh", "Tag aspect", Msg::Open(Kind::AspectForm, [("target", e.id ++ "")])),
+      act("btn-danger", "Remove", calling("remove_edge", [("edge_id", e.id ++ "")]))
+    ]))
+  ++ tea_map(tea_filter(g.groups, fn(x) => x.id == wanted), fn(x) =>
+    div([], [
+      detail(x.name ++ "", [("ID", x.id ++ ""), ("Description", x.description ++ ""), ("Members", int_to_string(len(x.members)))],
+        [act("btn-refresh", "Add member", Msg::Open(Kind::MemberForm, [("group_id", x.id ++ "")]))]),
+      ul([class("members")], tea_map(x.members, fn(r) => view_member(g, x.id, r)))
+    ]))
+  ++ tea_map(tea_filter(g.annotations, fn(a) => a.id == wanted), fn(a) =>
+    detail(aspect_name(g, a.aspect), [
+      ("ID", a.id ++ ""), ("Target", target_name(g, a.target)), ("Weight", int_to_string(a.weight) ++ "/3"),
+      ("Polarity", a.polarity ++ ""), ("Reason", a.reason ++ "")
+    ], [act("btn-danger", "Remove", calling("remove_aspect", [("annotation_id", a.id ++ "")]))]))
+  ++ tea_map(tea_filter(g.slots, fn(s) => s.id == wanted), fn(s) =>
+    detail(s.name ++ "", [
+      ("ID", s.id ++ ""), ("Category", s.category ++ ""), ("Description", s.description ++ ""),
+      ("Interface version", s.version ++ ""), ("Required capabilities", join(s.capabilities, ", "))
+    ], [
+      act("btn-refresh", "Add provider", Msg::Open(Kind::ProviderForm, [("slot_id", s.id ++ "")])),
+      act("btn-refresh", "Bind", Msg::Open(Kind::BindingForm, [("slot_id", s.id ++ "")]))
+    ]))
+  ++ tea_map(tea_filter(g.providers, fn(x) => x.id == wanted), fn(x) =>
+    detail(x.name ++ "", [
+      ("ID", x.id ++ ""), ("Slot", slot_name(g, x.slot)), ("Type", x.kind ++ ""),
+      ("Repository", if x.repo == "" { "" } else { repo_name(g, x.repo) }), ("External URI", x.uri ++ ""),
+      ("Interface version", x.version ++ ""), ("Capabilities", join(x.capabilities, ", ")),
+      ("Priority", int_to_string(x.priority)), ("Fallback", if x.fallback { "yes" } else { "no" })
+    ], [act("btn-refresh", "Bind", Msg::Open(Kind::BindingForm, [("slot_id", x.slot ++ ""), ("provider_id", x.id ++ "")]))]))
+  ++ tea_map(tea_filter(g.bindings, fn(b) => b.id == wanted), fn(b) =>
+    detail("Binding", [
+      ("ID", b.id ++ ""), ("Consumer", repo_name(g, b.consumer)), ("Slot", slot_name(g, b.slot)),
+      ("Provider", provider_name(g, b.provider)), ("Mode", b.mode ++ "")
+    ], [act("btn-danger", "Unbind", calling("unbind_slot", [("binding_id", b.id ++ "")]))]))
+  ++ tea_map(tea_filter(g.plans, fn(x) => x.id == wanted), fn(x) =>
+    detail(x.name ++ "", [
+      ("ID", x.id ++ ""), ("Scenario", x.scenario ++ ""), ("Status", x.status ++ ""), ("Risk", x.risk ++ ""),
+      ("Operations", int_to_string(x.operations)), ("Description", x.description ++ "")
+    ], []));
+
+fn view_details(ref m: Model) -> Html<Msg> {
+  let found = details_of(m.graph, m.selected);
+  aside([class("detail-panel"), aria("label", "Details")], [
+    view_editing(m.editing),
+    if len(found) > 0 { found[0] } else { p([class("no-selection")], [text("Select an item to view details")]) }
+  ])
+}
+
+// ── The window ──────────────────────────────────────────────────────────────
+
+fn view_header(ref m: Model) -> Html<Msg> {
+  let saving = if m.confirming {
+    [span([class("unsaved"), attr("role", "alert")], [text("Reloading drops the unsaved changes.")]),
+     act("btn-danger", "Reload anyway", Msg::Reload), act("btn-close", "Keep editing", Msg::KeepEditing)]
+  } else {
+    [span([class("unsaved")], [text(if m.unsaved { "Unsaved changes" } else { "" })]),
+     act("btn-save", "Save", Msg::Save), act("btn-refresh", "Reload", Msg::Reload)]
+  };
+  header([class("app-header")], [
+    h1([], [text("Reposystem")]),
+    span([class("tagline"), attr("title", m.graph.data_dir ++ "")], [text("Railway yard for your repository ecosystem")]),
+    div([class("header-actions")], [
+      input([id("search"), attr("type", "search"), attr("placeholder", "Search..."), aria("label", "Search"),
+             value(m.search ++ ""), on_input(fn(s) => Msg::Search(s))])
+    ] ++ saving)
+  ])
+}
+
+fn view_tab(ref m: Model, tab: Tab, name: String, count: Int) -> Html<Msg> {
+  let current = m.tab == tab;
+  li([], [
+    button([attr("type", "button"), class(if current { "tab-item active" } else { "tab-item" }),
+            aria("current", if current { "page" } else { "false" }), on_click(Msg::Show(tab))],
+      [span([class("tab-label")], [text(name)])]
+      ++ (if count < 0 { [] } else { [span([class("tab-count")], [text(int_to_string(count))])] }))
+  ])
+}
+
+fn view_tabs(ref m: Model) -> Html<Msg> =
+  nav([class("sidebar"), aria("label", "Sections")], [
+    ul([class("tab-list")], [
+      view_tab(m, Tab::Dashboard, "Dashboard", -1),
+      view_tab(m, Tab::Repos, "Repos", len(m.graph.repos)),
+      view_tab(m, Tab::Edges, "Edges", len(m.graph.edges)),
+      view_tab(m, Tab::Groups, "Groups", len(m.graph.groups)),
+      view_tab(m, Tab::Aspects, "Aspects", len(m.graph.annotations)),
+      view_tab(m, Tab::Slots, "Slots", len(m.graph.slots)),
+      view_tab(m, Tab::Plans, "Plans", len(m.graph.plans))
+    ])
+  ]);
+
+fn adding(name: String, kind: Kind) -> [Html<Msg>] = [act("btn-refresh", name, Msg::Open(kind, []))];
+
+fn view_current(ref m: Model) -> Html<Msg> =
+  match m.tab {
+    Tab::Dashboard => view_dashboard(m),
+    Tab::Repos => view_list(m, "Repositories", [], repo_rows(m.graph)),
+    Tab::Edges => view_list(m, "Edges", adding("Add edge", Kind::EdgeForm), edge_rows(m.graph)),
+    Tab::Groups => view_list(m, "Groups", adding("Create group", Kind::GroupForm), group_rows(m.graph)),
+    Tab::Aspects => view_list(m, "Aspect Annotations", adding("Tag aspect", Kind::AspectForm), annotation_rows(m.graph)),
+    Tab::Slots => div([], [
+      view_list(m, "Slots", adding("Create slot", Kind::SlotForm), slot_rows(m.graph)),
+      view_list(m, "Providers", adding("Create provider", Kind::ProviderForm), provider_rows(m.graph)),
+      view_list(m, "Bindings", adding("Bind slot", Kind::BindingForm), binding_rows(m.graph))
+    ]),
+    Tab::Plans => view_list(m, "Plans", [], plan_rows(m.graph))
+  };
+
+fn view_error(ref m: Model) -> Html<Msg> =
+  if m.error == "" { div([], []) } else {
+    div([class("error-toast"), attr("role", "alert")], [
+      span([], [text(m.error ++ "")]),
+      button([attr("type", "button"), class("btn-dismiss"), aria("label", "Dismiss"), on_click(Msg::Dismiss)], [text("×")])
+    ])
+  };
+
+pub fn view(m: Model) -> Html<Msg> =
+  div([class("app")], [
+    view_header(m),
+    div([class("main-content")], [
+      view_tabs(m),
+      main_([class("main-panel")], [
+        if m.loaded { view_current(m) } else { p([class("loading")], [text(if m.error == "" { "Loading..." } else { "" })]) }
+      ]),
+      view_details(m)
+    ]),
+    view_error(m)
+  ]);
+
+/// The pointer is followed all over the window, but only while it drags.
+pub fn subscriptions(m: Model) -> Sub<Msg> =
+  match m.drag {
+    Drag::Still => no_sub(),
+    _ => subs([
+      on_window("pointermove", fn(e) => Some(Msg::Move(ev_client_x(e), ev_client_y(e)))),
+      on_window("pointerup", fn(e) => Some(Msg::Drop)),
+      on_window("pointercancel", fn(e) => Some(Msg::Drop))
+    ])
+  };

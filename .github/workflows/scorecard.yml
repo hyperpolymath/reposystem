@@ -22,4 +22,4 @@ jobs:
       contents: read
       security-events: write
       id-token: write
-    uses: metadatastician/standards/.github/workflows/scorecard-reusable.yml@bd0df9ead7faf0cdfe0e13e7966d91e28d0101d4
+    uses: metadatastician/standards/.github/workflows/scorecard-reusable.yml@de59a42e2b9ab1ea69209663a09117c4f51dfb70

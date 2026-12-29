@@ -20,6 +20,6 @@ permissions:
 
 jobs:
   hypatia:
-    uses: metadatastician/standards/.github/workflows/hypatia-scan-reusable.yml@6344044017233d335c60348a25b2e4f66d3a5c0f
+    uses: metadatastician/standards/.github/workflows/hypatia-scan-reusable.yml@de59a42e2b9ab1ea69209663a09117c4f51dfb70
     secrets:
       HYPATIA_SCAN_PAT: ${{ secrets.HYPATIA_SCAN_PAT }}

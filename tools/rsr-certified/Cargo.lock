@@ -4132,9 +4132,9 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "surrealdb"
-version = "4.1.2"
+version = "4.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "185407b6e5f478751ad542efc726f53793481bfc765ab98e16a2914210dc9a8d"
+checksum = "d391010684dcbac3263e5aedbdab900ce86f806e3da6080de5a9eb0534211a33"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4176,18 +4176,18 @@ dependencies = [
 
 [[package]]
 name = "surrealdb-cbor"
-version = "4.1.4"
+version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "027825575af8cb33455ec67dc9ae55297aab2433a801b515729783de29799913"
+checksum = "968e8b5db9c500dc93f4bc128eb90fa839bc154e56eb7e604fc6f9d363a63164"
 dependencies = [
  "half",
 ]
 
 [[package]]
 name = "surrealdb-cnf"
-version = "4.1.4"
+version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "11c3e9f155f2a2377d28c0a0090c1407cf2517d02c4312436818a5084da9d629"
+checksum = "3d036f22f467822127d4c7ae4704ea2197f455bb16cf21e21e37b2da834f6452"
 dependencies = [
  "num-traits",
  "path-clean",
@@ -4198,18 +4198,18 @@ dependencies = [
 
 [[package]]
 name = "surrealdb-collections"
-version = "4.1.4"
+version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e097f4a2d02e951dc5750fa1e9a7459f94fbc2cd48b91229e192fb0f69dd2e2"
+checksum = "4b0564083114ea7e86fc6514fa01a1287872151245835fb48f5db7cb72cf2517"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "surrealdb-common"
-version = "4.1.4"
+version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17225a636e09bdbf6dd9f7e656ccd5a6c4bde9c1f0033e3f24a07cc672aafcb1"
+checksum = "f27b7a48fb296aa88da4796e1c36d69eaae212aba6acf255d4ead5254f887b7b"
 dependencies = [
  "chrono",
  "futures",
@@ -4227,9 +4227,9 @@ dependencies = [
 
 [[package]]
 name = "surrealdb-engine-api"
-version = "4.1.4"
+version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74a48aa8decd95d0cb72bc6ceac7cacc46e0afca75e953245f630aee44ac7aa5"
+checksum = "5ff7cd6303cd82bfa75a177263459b9b39a5236254dee47f61375f8c56965142"
 dependencies = [
  "async-channel",
  "surrealdb-rpc",
@@ -4240,9 +4240,9 @@ dependencies = [
 
 [[package]]
 name = "surrealdb-iam"
-version = "4.1.4"
+version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f59de46497468382bd6145ac752308b27b3264ea060940443db818c1a6a77131"
+checksum = "b86d21f5ff7ce62dfa2669e0fe2c12d7133ff4afcc984c9a1b11a679dd4ce4ab"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4261,9 +4261,9 @@ dependencies = [
 
 [[package]]
 name = "surrealdb-parse-common"
-version = "4.1.4"
+version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed982c4989821f6ddf720e30960f78c8dfd0a9788a54a98ae7d211b955baf837"
+checksum = "bc2533a15ae8ef35663a73a92c987e0ac476a8233f5aec50d9b234e6e453b762"
 dependencies = [
  "chrono",
  "logos",
@@ -4292,9 +4292,9 @@ dependencies = [
 
 [[package]]
 name = "surrealdb-rpc"
-version = "4.1.4"
+version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "334ff850171caeee94ca842e4a4f537230af6d8c861423a62f13905b7ffa2907"
+checksum = "3e9ecf6ab36b17f162c91fae497a53ca33d2895ae65cebe5bb11814d4a562deb"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4316,9 +4316,9 @@ dependencies = [
 
 [[package]]
 name = "surrealdb-types"
-version = "4.1.4"
+version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2982429f8ac133145ecd7c120a767d72f9653f3d2ad7fa1ec994363b0ad34a64"
+checksum = "b3c8bfb328cf7b5bb8f3564597b11f9fe29a5b2d09517354a6e503fb0a948f70"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4355,9 +4355,9 @@ dependencies = [
 
 [[package]]
 name = "surrealdb-types-derive"
-version = "4.1.4"
+version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90c4acb042684f1fc792474765a82146fd65a1224973a8a46e422accf920efd0"
+checksum = "682acb5ae3f1c5bc9d4a2b1eecc72670b59458bb4e499f14814cddbd72c73b61"
 dependencies = [
  "heck",
  "proc-macro2",

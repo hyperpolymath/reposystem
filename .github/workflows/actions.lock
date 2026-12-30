@@ -18,8 +18,8 @@ workflows:
         - 'github/codeql-action@536ab0cf61cdc964bbc218ac93b5274e7c297b2c'
     '.github/workflows/dogfood-gate.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'hyperpolymath/deed-ecosystem@ed83d6927e8fb21431e403dbf6d7a4af96772746'
-        - 'hyperpolymath/k9-ecosystem@c1a34884054fabf0e9de81dbf68f4ba7874e85f1'
+        - 'hyperpolymath/deed-ecosystem@be028e3c7893c4681b74ca253e4054b9766aad1f'
+        - 'hyperpolymath/k9-ecosystem@4dddc3999d56caad60cc78d7dd8629d4dd824cae'
     '.github/workflows/governance.yml':
         - 'metadatastician/standards@de59a42e2b9ab1ea69209663a09117c4f51dfb70'
     '.github/workflows/gui.yml':
@@ -30,7 +30,7 @@ workflows:
     '.github/workflows/hypatia-scan.yml':
         - 'metadatastician/standards@de59a42e2b9ab1ea69209663a09117c4f51dfb70'
     '.github/workflows/instant-sync.yml':
-        - 'peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697'
+        - 'peter-evans/repository-dispatch@3f40440ec41d4ddbb8d5547227de8c83cd0ca85d'
     '.github/workflows/k9iser-regen.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/label-triage.yml': []
@@ -103,14 +103,14 @@ dependencies:
         commit: 'sha1-abea47f85e598557f500fa1fd2ab7464fcb39406'
         owner_id: 1006268
         repo_id: 212984112
-    'hyperpolymath/deed-ecosystem@ed83d6927e8fb21431e403dbf6d7a4af96772746':
+    'hyperpolymath/deed-ecosystem@be028e3c7893c4681b74ca253e4054b9766aad1f':
         ref: 'main'
-        commit: 'sha1-ed83d6927e8fb21431e403dbf6d7a4af96772746'
+        commit: 'sha1-be028e3c7893c4681b74ca253e4054b9766aad1f'
         owner_id: 6759885
         repo_id: 1275649586
-    'hyperpolymath/k9-ecosystem@c1a34884054fabf0e9de81dbf68f4ba7874e85f1':
+    'hyperpolymath/k9-ecosystem@4dddc3999d56caad60cc78d7dd8629d4dd824cae':
         ref: 'main'
-        commit: 'sha1-c1a34884054fabf0e9de81dbf68f4ba7874e85f1'
+        commit: 'sha1-4dddc3999d56caad60cc78d7dd8629d4dd824cae'
         owner_id: 6759885
         repo_id: 1275650185
     'hyperpolymath/smtp-notify-action@e384daf6167a7a7567642d6a62060106244d2413':
@@ -146,9 +146,9 @@ dependencies:
         commit: 'sha1-0c5077e51419868618aeaa5fe8019c62421857d6'
         owner_id: 108928776
         repo_id: 512644635
-    'peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697':
-        ref: 'v4.0.1'
-        commit: 'sha1-28959ce8df70de7be546dd1250a005dd32156697'
+    'peter-evans/repository-dispatch@3f40440ec41d4ddbb8d5547227de8c83cd0ca85d':
+        ref: 'v4.0.2'
+        commit: 'sha1-3f40440ec41d4ddbb8d5547227de8c83cd0ca85d'
         owner_id: 18365890
         repo_id: 220359305
     'step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a':

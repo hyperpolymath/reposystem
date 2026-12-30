@@ -822,7 +822,7 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10d60334b3b2e7c9d91ef8150abfb6fa4c1c39ebbcf4a81c2e346aad939fee3e"
 dependencies = [
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -1170,7 +1170,7 @@ dependencies = [
  "rstar 0.8.4",
  "rstar 0.9.3",
  "serde",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -3191,7 +3191,7 @@ dependencies = [
  "rustc-hash",
  "rustls",
  "socket2",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tokio",
  "tracing",
  "web-time",
@@ -3214,7 +3214,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "slab",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tinyvec",
  "tracing",
  "web-time",
@@ -3586,7 +3586,7 @@ dependencies = [
  "sha2 0.11.3",
  "surrealdb",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tokio",
  "toml",
  "tower 0.5.3",
@@ -4218,7 +4218,7 @@ dependencies = [
  "phf",
  "rust_decimal",
  "surrealdb-types",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tokio",
  "unicase",
  "wasm-bindgen-futures",
@@ -4255,7 +4255,7 @@ dependencies = [
  "sha2 0.10.9",
  "stringprep",
  "subtle",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tracing",
 ]
 
@@ -4267,7 +4267,7 @@ checksum = "ed982c4989821f6ddf720e30960f78c8dfd0a9788a54a98ae7d211b955baf837"
 dependencies = [
  "chrono",
  "logos",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "uuid",
 ]
 
@@ -4307,7 +4307,7 @@ dependencies = [
  "surrealdb-common",
  "surrealdb-iam",
  "surrealdb-types",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tracing",
  "url",
  "uuid",
@@ -4346,7 +4346,7 @@ dependencies = [
  "surrealdb-parse-common",
  "surrealdb-protocol",
  "surrealdb-types-derive",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tracing",
  "ulid",
  "url",
@@ -4458,11 +4458,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
 dependencies = [
- "thiserror-impl 2.0.21",
+ "thiserror-impl 2.0.27",
 ]
 
 [[package]]
@@ -4478,13 +4478,14 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -4608,7 +4609,7 @@ dependencies = [
  "http",
  "httparse",
  "js-sys",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tokio",
  "tokio-tungstenite",
  "wasm-bindgen",
@@ -4928,7 +4929,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "sha1",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "url",
 ]
 

@@ -1,0 +1,68 @@
+= Security Dashboard Outline (Marid / AffineScript)
+:toc:
+
+Outline only. No instance data, no estate counts, no credentials, no private
+register rows belong in this document or in a public repository. A deployment
+supplies its own data through its own private store.
+
+== Purpose
+
+A reusable estate security and quality dashboard: scans with history,
+campaigns, a patch queue, registers (licence, formats, stack), forge blind
+spots, priorities with upside/downside risk magnitude, mini-scans with
+selectable scopes, an autoscheduler, granularity from directory to repo to
+estate to account, and switchable aspect views (learnability, performance,
+functionality, dependability, accessibility, usability, maintainability,
+portability, privacy, licence/provenance).
+
+Blind, unknown, not-run and error are first-class states. Blind never renders
+as zero or green.
+
+== Target shape
+
+* Host/reactive layer: Marid (Julia-first web/API/reactive dashboard
+  framework) where it fits; framework-agnostic browser client otherwise.
+* Client logic: AffineScript overall, compiling to typed WebAssembly.
+  Resource-safe, effect-typed core; exactly-once handling for scan receipts,
+  acknowledgements and scheduler ticks.
+* Boundary: Idris2 ABI describing panel, scan, campaign, register and
+  scheduler messages; Zig FFI/API implementation at native edges only.
+* State: append-only scan observations with hash-chained receipts, stable
+  entity IDs, denominator and evidence grade on every figure, exceptions
+  with owner and expiry, decisions as first-class blockers.
+* Connectors: forge APIs (REST for single-object writes and polling,
+  GraphQL for many-related reads, search scheduled and budgeted), security
+  and quality surfaces, issue/PR tracking, direct panel deep links.
+  Inbound and outbound messages are typed, signed where required, and
+  fail closed on unknown schema versions.
+
+== Transpilation plan
+
+. Freeze the reference dashboard behaviour as a specification: panels,
+  scopes, scheduler modes (now, boot, hook, cadence, at-time), priority
+  ordering, granularity slider, aspect views.
+. Extract pure state transitions (scan merge, priority reorder, scope
+  selection, aspect filtering) and re-express them in AffineScript with
+  property tests against the reference behaviour.
+. Define the Idris2 ABI for every message crossing a trust boundary;
+  generate Zig bindings; negative controls must fail.
+. Port panels one at a time behind the ABI; Marid serves, AffineScript
+  client renders; no panel reads a private store directly.
+. Scheduler as a typed tick with idempotence keys; a tick that is not due
+  is a no-op receipt, never a silent skip.
+. Accessibility gate: status in words not only colour, contrast, keyboard
+  order, alt text as content; next-generation accessibility review before
+  any panel is called done.
+
+== Non-goals
+
+* No instance data in the outline or skeleton.
+* No new SaaS dashboard dependency; existing dashboards are inputs, not
+  the record.
+* No bulk settings changes from the dashboard; it proposes, a human taps.
+
+== Open questions
+
+* Marid release gates versus a framework-agnostic client first.
+* AffineScript face choice for client code and contract style.
+* Which forge surfaces are read-only inputs and which accept typed writes.

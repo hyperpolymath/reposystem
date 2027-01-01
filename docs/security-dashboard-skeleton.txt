@@ -1,0 +1,28 @@
+Skeleton only, not compilable code. AffineScript surface syntax to be
+confirmed against the compiler before any of this is treated as source.
+
+module SecurityDashboard
+
+-- Evidence states: blind is not zero, unknown is not green.
+type Evidence = Pass | Fail | Advisory | NotRun | Skipped
+              | NotApplicable | Unknown | Blind | Error
+
+type Granularity = Directory | Repo | Estate | Account
+type Aspect = Learnability | Performance | Functionality | Dependability
+            | Accessibility | Usability | Maintainability | Portability
+            | Privacy | LicenceProvenance
+
+-- A receipt is consumed exactly once: affine handling, no silent replay.
+record ScanReceipt { scope, started, finished, denominator, evidence, hash }
+record Campaign    { id, title, level, effort, modelTier, state }
+record Priority    { campaign, upsideMagnitude, downsideMagnitude, order }
+record Scheduler   { mode, cadence, atTime, staleThreshold, hookEvents }
+
+-- Pure transitions, property-tested against the reference dashboard.
+mergeScan      : Snapshot -> ScanReceipt -> Snapshot
+reorder        : List Priority -> PriorityId -> Index -> List Priority
+selectScopes   : List Scope -> Selection -> List Scope
+viewAspect     : Snapshot -> Granularity -> Aspect -> Panel
+
+-- Boundary messages are described by the Idris2 ABI and implemented
+-- through the Zig FFI/API layer; unknown schema versions fail closed.

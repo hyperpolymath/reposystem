@@ -35,6 +35,7 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
 
+  # composer (PHP)
   - package-ecosystem: "composer"
     directory: "/"
     schedule:
